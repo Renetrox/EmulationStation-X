@@ -119,7 +119,8 @@ void thegamesdb_generate_json_scraper_requests(const ScraperSearchParams& params
 	std::string path = "https://api.thegamesdb.net/v1";
 	bool usingGameID = false;
 	const std::string apiKey = std::string("apikey=") + HttpReq::urlEncode(resources.getApiKey());
-	std::string cleanName = params.nameOverride;
+	const bool ports = isPortsScrape(params);
+	std::string cleanName = ports ? getPortsScrapeTitle(params) : params.nameOverride;
 	if (!cleanName.empty() && cleanName.substr(0, 3) == "id:")
 	{
 		std::string gameID = cleanName.substr(3);
@@ -148,7 +149,7 @@ void thegamesdb_generate_json_scraper_requests(const ScraperSearchParams& params
 	{
 		std::string platformQueryParam;
 		auto& platforms = params.system->getPlatformIds();
-		if (!platforms.empty())
+		if (!ports && !platforms.empty())
 		{
 			bool first = true;
 			platformQueryParam += "&filter%5Bplatform%5D=";
@@ -311,6 +312,16 @@ void processGame(const Value& game, const Value* boxart, std::vector<ScraperSear
 	ScraperSearchResult result;
 
 	result.setMetadata("name", getStringOrThrow(game, "game_title"));
+	if (game.HasMember("platform") && game["platform"].IsInt())
+	{
+		const std::string id = std::to_string(game["platform"].GetInt());
+		for (const auto& platform : gamesdb_new_platformid_map)
+			if (platform.second == id)
+			{
+				result.sourcePlatform = getPlatformName(platform.first);
+				break;
+			}
+	}
 	if (game.HasMember("overview") && game["overview"].IsString())
 	{
 		result.setMetadata("desc", game["overview"].GetString());

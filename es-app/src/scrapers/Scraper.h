@@ -26,6 +26,11 @@ struct ScraperSearchParams
 	std::string nameOverride;
 };
 
+// Ports are launchers, not ROMs belonging to a single source platform.
+bool isPortsScrape(const ScraperSearchParams& params);
+std::string getPortsScrapeTitle(const ScraperSearchParams& params);
+bool isExactPortsScrapeTitle(const std::string& query, const std::string& result);
+
 struct ScraperSearchResult
 {
 	ScraperSearchResult() : mdl(GAME_METADATA) {};
@@ -43,6 +48,8 @@ struct ScraperSearchResult
 	MetaDataList mdl;
 	std::string imageUrl;
 	std::string thumbnailUrl;
+	// Display only: never imported into the game metadata or launch configuration.
+	std::string sourcePlatform;
 
 	// Needed to pre-set the image type
 	std::string imageType;
@@ -96,7 +103,7 @@ protected:
 class ScraperHttpRequest : public ScraperRequest
 {
 public:
-	ScraperHttpRequest(std::vector<ScraperSearchResult>& resultsWrite, const std::string& url);
+	ScraperHttpRequest(std::vector<ScraperSearchResult>& resultsWrite, const std::string& url, bool allowNotFound = false);
 	virtual void update() override;
 
 protected:
@@ -104,6 +111,7 @@ protected:
 
 private:
 	bool mIsTheGamesDB;
+	bool mAllowNotFound;
 	std::unique_ptr<HttpReq> mReq;
 };
 

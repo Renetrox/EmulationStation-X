@@ -325,6 +325,15 @@ void screenscraper_generate_scraper_requests(const ScraperSearchParams& params,
 {
 	ScreenScraperRequest::ScreenScraperConfig ssConfig;
 
+	if (isPortsScrape(params))
+	{
+		const std::string title = getPortsScrapeTitle(params);
+		if (!title.empty())
+			requests.push(std::unique_ptr<ScraperRequest>(
+				new ScreenScraperRequest(results, ssConfig.getTitleSearchUrl(title), true)));
+		return;
+	}
+
 	auto& platforms = params.system->getPlatformIds();
 	const bool isJ2ME =
 		std::find(platforms.cbegin(), platforms.cend(), J2ME) != platforms.cend();
@@ -419,19 +428,29 @@ void ScreenScraperRequest::process(const std::unique_ptr<HttpReq>& req, std::vec
 		return;
 	}
 
-	processGame(doc, results);
+	const pugi::xml_node data = doc.child("Data");
+	// jeuRecherche returns Data/jeux/jeu, with the same metadata as jeuInfos.
+	const pugi::xml_node games = data.child("jeux");
+	if (games)
+	{
+		for (pugi::xml_node game = games.child("jeu"); game; game = game.next_sibling("jeu"))
+			processGame(game, results);
+	}
+	else
+		processGame(data.child("jeu"), results);
 
 }
 
 
-void ScreenScraperRequest::processGame(const pugi::xml_document& xmldoc, std::vector<ScraperSearchResult>& out_results)
+void ScreenScraperRequest::processGame(const pugi::xml_node& game, std::vector<ScraperSearchResult>& out_results)
 {
-	pugi::xml_node data = xmldoc.child("Data");
-	pugi::xml_node game = data.child("jeu");
 
 	if (game)
 	{
 		ScraperSearchResult result;
+		result.sourcePlatform = game.child("systeme").child("nom").text().get();
+		if (result.sourcePlatform.empty())
+			result.sourcePlatform = game.child("systeme").text().get();
 		// 🔹 Idioma dinámico según el ajuste "Language" (que ya viene del .ini)
 		std::string language = Settings::getInstance()->getString("Language");
 		if (language.empty())
@@ -654,5 +673,17 @@ std::string ScreenScraperRequest::ScreenScraperConfig::getGameSearchUrl(const st
 		+ "&softname=" + HttpReq::urlEncode(API_SOFT_NAME)
 		+ "&output=xml"
 		+ "&romnom=" + HttpReq::urlEncode(gameName);
+
+}
+
+
+std::string ScreenScraperRequest::ScreenScraperConfig::getTitleSearchUrl(const std::string& title) const
+{
+	return API_URL_BASE
+		+ "/jeuRecherche.php?devid=" + Utils::String::scramble(API_DEV_U, API_DEV_KEY)
+		+ "&devpassword=" + Utils::String::scramble(API_DEV_P, API_DEV_KEY)
+		+ "&softname=" + HttpReq::urlEncode(API_SOFT_NAME)
+		+ "&output=xml"
+		+ "&recherche=" + HttpReq::urlEncode(title);
 
 }

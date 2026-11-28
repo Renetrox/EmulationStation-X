@@ -10,11 +10,47 @@
 #include <FreeImage.h>
 #include <fstream>
 #include <cstdio>
+#include <cctype>
 
 const std::map<std::string, generate_scraper_requests_func> scraper_request_funcs {
 	{ "TheGamesDB", &thegamesdb_generate_json_scraper_requests },
 	{ "ScreenScraper", &screenscraper_generate_scraper_requests }
 };
+
+bool isPortsScrape(const ScraperSearchParams& params)
+{
+	return params.system && params.system->getName() == "ports" &&
+		!params.system->hasPlatformId(PlatformIds::PLATFORM_IGNORE);
+}
+
+std::string getPortsScrapeTitle(const ScraperSearchParams& params)
+{
+	std::string title = params.nameOverride.empty() ? params.game->getCleanName() : params.nameOverride;
+	// Launchers frequently use underscores rather than spaces.
+	for (char& ch : title)
+		if (ch == '_') ch = ' ';
+	return title;
+}
+
+namespace
+{
+std::string portsTitleKey(const std::string& title)
+{
+	std::string key;
+	for (unsigned char ch : title)
+	{
+		if (ch >= 128) key += static_cast<char>(ch);
+		else if (std::isalnum(ch)) key += static_cast<char>(std::tolower(ch));
+	}
+	return key;
+}
+}
+
+bool isExactPortsScrapeTitle(const std::string& query, const std::string& result)
+{
+	const std::string key = portsTitleKey(query);
+	return !key.empty() && key == portsTitleKey(result);
+}
 
 std::unique_ptr<ScraperSearchHandle> startScraperSearch(const ScraperSearchParams& params)
 {
@@ -107,9 +143,10 @@ ScraperRequest::ScraperRequest(std::vector<ScraperSearchResult>& resultsWrite) :
 
 
 // ScraperHttpRequest
-ScraperHttpRequest::ScraperHttpRequest(std::vector<ScraperSearchResult>& resultsWrite, const std::string& url)
+ScraperHttpRequest::ScraperHttpRequest(std::vector<ScraperSearchResult>& resultsWrite, const std::string& url, bool allowNotFound)
 	: ScraperRequest(resultsWrite)
 	, mIsTheGamesDB(TheGamesDBRateLimit::isApiUrl(url))
+	, mAllowNotFound(allowNotFound)
 {
 	if (mIsTheGamesDB)
 	{
@@ -145,6 +182,11 @@ void ScraperHttpRequest::update()
 
 	// Only rate-limit TheGamesDB. Other scrapers remain unaffected.
 	const std::string error = mReq->getErrorMsg();
+	if (mAllowNotFound && (error == "HTTP status 404" || error.find("HTTP status 404 ") == 0 || error.find("HTTP status 404:") == 0))
+	{
+		setStatus(ASYNC_DONE);
+		return;
+	}
 	if (mIsTheGamesDB && error.find("HTTP status 429") == 0)
 		TheGamesDBRateLimit::noteHttp429();
 

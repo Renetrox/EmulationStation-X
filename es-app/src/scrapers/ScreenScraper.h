@@ -5,7 +5,7 @@
 #include "scrapers/Scraper.h"
 #include "EmulationStation.h"
 
-namespace pugi { class xml_document; }
+namespace pugi { class xml_document; class xml_node; }
 
 
 void screenscraper_generate_scraper_requests(const ScraperSearchParams& params, std::queue< std::unique_ptr<ScraperRequest> >& requests,
@@ -17,11 +17,12 @@ public:
 	// ctor for a GetGameList request
 	ScreenScraperRequest(std::queue< std::unique_ptr<ScraperRequest> >& requestsWrite, std::vector<ScraperSearchResult>& resultsWrite, const std::string& url) : ScraperHttpRequest(resultsWrite, url), mRequestQueue(&requestsWrite) {}
 	// ctor for a GetGame request
-	ScreenScraperRequest(std::vector<ScraperSearchResult>& resultsWrite, const std::string& url) : ScraperHttpRequest(resultsWrite, url), mRequestQueue(nullptr) {}
+	ScreenScraperRequest(std::vector<ScraperSearchResult>& resultsWrite, const std::string& url, bool allowNotFound = false) : ScraperHttpRequest(resultsWrite, url, allowNotFound), mRequestQueue(nullptr) {}
 
 	// Settings for the scraper
 	static const struct ScreenScraperConfig {
 		std::string getGameSearchUrl(const std::string gameName) const;
+		std::string getTitleSearchUrl(const std::string& title) const;
 
 		// Access to the API
 		const std::string API_DEV_U = { 91, 32, 7, 17 };
@@ -60,7 +61,7 @@ protected:
 	void process(const std::unique_ptr<HttpReq>& req, std::vector<ScraperSearchResult>& results) override;
 
 	void processList(const pugi::xml_document& xmldoc, std::vector<ScraperSearchResult>& results);
-	void processGame(const pugi::xml_document& xmldoc, std::vector<ScraperSearchResult>& results);
+	void processGame(const pugi::xml_node& game, std::vector<ScraperSearchResult>& results);
 	bool isGameRequest() { return !mRequestQueue; }
 
 	std::queue< std::unique_ptr<ScraperRequest> >* mRequestQueue;

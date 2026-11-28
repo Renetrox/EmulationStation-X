@@ -288,7 +288,10 @@ void ScraperSearchComponent::onSearchDone(const std::vector<ScraperSearchResult>
 		for(size_t i = 0; i < results.size(); i++)
 		{
 			row.elements.clear();
-			row.addElement(std::make_shared<TextComponent>(mWindow, Utils::String::toUpper(results.at(i).mdl.get("name")), font, color), true);
+			std::string label = results.at(i).mdl.get("name");
+			if (isPortsScrape(mLastSearch) && !results.at(i).sourcePlatform.empty())
+				label += " [" + results.at(i).sourcePlatform + "]";
+			row.addElement(std::make_shared<TextComponent>(mWindow, Utils::String::toUpper(label), font, color), true);
 			row.makeAcceptInputHandler([this, i] { returnResult(mScraperResults.at(i)); });
 			mResultList->addRow(row);
 		}
@@ -300,7 +303,22 @@ void ScraperSearchComponent::onSearchDone(const std::vector<ScraperSearchResult>
 
 	if(mSearchType == ALWAYS_ACCEPT_FIRST_RESULT)
 	{
-		if(mScraperResults.size() == 0)
+		if (isPortsScrape(mLastSearch))
+		{
+			// Broad title queries can return sequels, remakes and multiple editions.
+			// Never auto-import an ambiguous or non-exact result.
+			const std::string title = getPortsScrapeTitle(mLastSearch);
+			const ScraperSearchResult* exact = nullptr;
+			for (const auto& result : mScraperResults)
+			{
+				if (!isExactPortsScrapeTitle(title, result.mdl.get("name"))) continue;
+				if (exact) { exact = nullptr; break; }
+				exact = &result;
+			}
+			if (exact) returnResult(*exact);
+			else mSkipCallback();
+		}
+		else if(mScraperResults.size() == 0)
 			mSkipCallback();
 		else
 			returnResult(mScraperResults.front());
