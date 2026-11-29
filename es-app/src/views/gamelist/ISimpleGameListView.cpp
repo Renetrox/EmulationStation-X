@@ -186,7 +186,7 @@ bool ISimpleGameListView::isCarouselGameList() const
 
 std::string ISimpleGameListView::resolveCollectionOverlay(FileData* game) const
 {
-	if(!isCarouselGameList() || !game || game->getType() != GAME || !mRoot || !mRoot->getSystem())
+	if(!game || game->getType() != GAME || !mRoot || !mRoot->getSystem())
 		return "";
 
 	const std::string themeXml = ThemeData::getThemeFromCurrentSet(mRoot->getSystem()->getName());
@@ -259,7 +259,9 @@ bool ISimpleGameListView::isSingleGameList()
 void ISimpleGameListView::updateThemeExtrasVisibility()
 {
 	const bool single = isSingleGameList();
-	const std::string collectionOverlay = resolveCollectionOverlay(getCursor());
+	const bool carousel = isCarouselGameList();
+	std::string collectionOverlay;
+	bool overlayResolved = false;
 	bool overlayApplied = false;
 
 	for (auto& extra : mThemeExtras)
@@ -272,7 +274,16 @@ void ISimpleGameListView::updateThemeExtrasVisibility()
 		if (isCollectionOverlayExtra(extra.name))
 		{
 			ImageComponent* image = dynamic_cast<ImageComponent*>(extra.component);
-			const bool useThisOverlay = image && !overlayApplied && !collectionOverlay.empty();
+			// Non-carousel views explicitly opt in through this named image.
+			const bool enabled = carousel || extra.name == "overlay-art-gamelist";
+			if (image && enabled && visible && !overlayResolved)
+			{
+				collectionOverlay = resolveCollectionOverlay(getCursor());
+				overlayResolved = true;
+			}
+
+			const bool useThisOverlay = image && enabled && visible &&
+				!overlayApplied && !collectionOverlay.empty();
 
 			if (useThisOverlay)
 			{
