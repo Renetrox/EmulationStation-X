@@ -41,6 +41,7 @@ protected:
 	virtual void populateList(const std::vector<FileData*>& files) = 0;
 
 	bool isSingleGameList();
+	bool isCarouselGameList() const;
 	std::string resolveCollectionOverlay(FileData* game) const;
 	void updateThemeExtrasVisibility();
 
