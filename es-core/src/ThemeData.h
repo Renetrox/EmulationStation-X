@@ -176,6 +176,7 @@ public:
 	};
 
 	bool hasView(const std::string& view);
+	const std::string& getDefaultGamelistView() const { return mDefaultGamelistView; }
 	// Reuse theme-defined hardware metadata without importing another database.
 	std::string getVariable(const std::string& key) const
 	{
@@ -201,6 +202,7 @@ private:
 
 	std::deque<std::string> mPaths;
 	float mVersion;
+	std::string mDefaultGamelistView;
 	Vector2f mResolution;
 
 	// PASADA 1: solo variables/language/includes
