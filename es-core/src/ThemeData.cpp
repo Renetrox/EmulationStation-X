@@ -830,6 +830,7 @@ void ThemeData::loadFile(std::map<std::string, std::string> sysDataMap, const st
 	if (!root)
 		throw error << "Missing <theme> tag!";
 
+	mDefaultGamelistView = root.attribute("defaultGamelistView").as_string();
 	mVersion = root.child("formatVersion").text().as_float(-404);
 	if (mVersion == -404)
 		throw error << "<formatVersion> tag missing!\n   It's either out of date or you need to add <formatVersion>"
