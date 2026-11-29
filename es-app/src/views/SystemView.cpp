@@ -2486,30 +2486,24 @@ void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upp
 	const int firstPosition = extrasCenter + logoBuffersLeft[bufferIndex];
 	const int lastPosition  = extrasCenter + logoBuffersRight[bufferIndex];
 
-	// Con pocos sistemas, un mismo índice puede repetirse por el carrusel circular.
-	// Elegimos únicamente la copia más cercana a la cámara para el reproductor.
-	int videoPosition = std::numeric_limits<int>::min();
-	float bestVideoDistance = std::numeric_limits<float>::max();
+	// The circular carousel can contain several copies of the selected system.
+	int selectedPosition = std::numeric_limits<int>::min();
+	float bestDistance = std::numeric_limits<float>::max();
+	const int entryCount = static_cast<int>(mEntries.size());
+	if (entryCount == 0)
+		return;
 
-	if (mMostPlayedVideo && mMostPlayedVideo->isVisible())
+	for (int i = firstPosition; i <= lastPosition; ++i)
 	{
-		for (int i = firstPosition; i <= lastPosition; i++)
-		{
-			int index = i;
-			while(index < 0)
-				index += (int)mEntries.size();
-			while(index >= (int)mEntries.size())
-				index -= (int)mEntries.size();
+		const int index = ((i % entryCount) + entryCount) % entryCount;
+		if (index != mCursor)
+			continue;
 
-			if (index == mCursor)
-			{
-				const float distance = std::fabs((float)i - mExtrasCamOffset);
-				if (distance < bestVideoDistance)
-				{
-					bestVideoDistance = distance;
-					videoPosition = i;
-				}
-			}
+		const float distance = std::fabs(static_cast<float>(i) - mExtrasCamOffset);
+		if (distance < bestDistance)
+		{
+			bestDistance = distance;
+			selectedPosition = i;
 		}
 	}
 
@@ -2541,7 +2535,7 @@ void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upp
 			const SystemViewData& data = mEntries.at(index).data;
 
 			const bool renderVideoHere =
-				(i == videoPosition) &&
+				(i == selectedPosition) &&
 				mMostPlayedVideo &&
 				mMostPlayedVideo->isVisible() &&
 				mMostPlayedVideo->getZIndex() >= lower &&
@@ -2552,11 +2546,14 @@ void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upp
 			// Integrar el contenedor de descripción en el mismo orden z que
 			// los extras y el video, sin transferir su propiedad.
 			std::vector<GuiComponent*> renderComponents = data.backgroundExtras;
-			if (SystemDescriptionVisual* visual =
-					getDescriptionVisual(this, mEntries.at(index).object))
+			if (i == selectedPosition)
 			{
-				if (visual->container)
-					renderComponents.push_back(visual->container.get());
+				if (SystemDescriptionVisual* visual =
+						getDescriptionVisual(this, mEntries.at(index).object))
+				{
+					if (visual->container)
+						renderComponents.push_back(visual->container.get());
+				}
 			}
 
 			std::stable_sort(
