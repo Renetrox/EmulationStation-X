@@ -171,9 +171,22 @@ void ISimpleGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme
 }
 
 
+bool ISimpleGameListView::isCarouselGameList() const
+{
+	const std::shared_ptr<ThemeData>& activeTheme = getTheme();
+	if(!activeTheme)
+		return false;
+
+	const ThemeData::ThemeElement* gamelist =
+		activeTheme->getElement(getName(), "gamelist", "textlist");
+
+	return gamelist && gamelist->has("carouselMode") &&
+		gamelist->get<bool>("carouselMode");
+}
+
 std::string ISimpleGameListView::resolveCollectionOverlay(FileData* game) const
 {
-	if(!game || game->getType() != GAME || !mRoot || !mRoot->getSystem())
+	if(!isCarouselGameList() || !game || game->getType() != GAME || !mRoot || !mRoot->getSystem())
 		return "";
 
 	const std::string themeXml = ThemeData::getThemeFromCurrentSet(mRoot->getSystem()->getName());
