@@ -416,8 +416,6 @@ std::shared_ptr<IGameListView> ViewController::getGameListView(SystemData* syste
 	GameListViewType selectedViewType = getGameListViewType();
 
 	const auto& theme = system->getTheme();
-	const bool gridOnly = theme->getElement("grid", "gamegrid", "imagegrid") &&
-		!theme->hasView("basic") && !theme->hasView("detailed") && !themeHasVideoView;
 
 	const auto supportsView = [&](GameListViewType type)
 	{
@@ -442,12 +440,26 @@ std::shared_ptr<IGameListView> ViewController::getGameListView(SystemData* syste
 	else if (preferred == "video")
 		themeDefault = VIDEO;
 
-	if (supportsView(themeDefault) && !supportsView(selectedViewType))
+	GameListViewType soleView = AUTOMATIC;
+	for (const auto type : { BASIC, DETAILED, GRID, VIDEO })
+	{
+		if (!supportsView(type))
+			continue;
+
+		if (soleView != AUTOMATIC)
+		{
+			soleView = AUTOMATIC;
+			break;
+		}
+		soleView = type;
+	}
+
+	if (soleView != AUTOMATIC)
+		selectedViewType = soleView;
+	else if (supportsView(themeDefault) && !supportsView(selectedViewType))
 		selectedViewType = themeDefault;
 
-	if (selectedViewType == AUTOMATIC && gridOnly)
-		selectedViewType = GRID;
-	else if (selectedViewType == AUTOMATIC)
+	if (selectedViewType == AUTOMATIC)
 	{
 		std::vector<FileData*> files = system->getRootFolder()->getFilesRecursive(GAME | FOLDER);
 		for (auto it = files.cbegin(); it != files.cend(); it++)
