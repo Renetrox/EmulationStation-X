@@ -419,6 +419,32 @@ std::shared_ptr<IGameListView> ViewController::getGameListView(SystemData* syste
 	const bool gridOnly = theme->getElement("grid", "gamegrid", "imagegrid") &&
 		!theme->hasView("basic") && !theme->hasView("detailed") && !themeHasVideoView;
 
+	const auto supportsView = [&](GameListViewType type)
+	{
+		switch (type)
+		{
+			case BASIC: return theme->hasView("basic");
+			case DETAILED: return theme->hasView("detailed");
+			case GRID: return theme->getElement("grid", "gamegrid", "imagegrid") != nullptr;
+			case VIDEO: return themeHasVideoView;
+			default: return false;
+		}
+	};
+
+	const auto& preferred = theme->getDefaultGamelistView();
+	GameListViewType themeDefault = AUTOMATIC;
+	if (preferred == "basic")
+		themeDefault = BASIC;
+	else if (preferred == "detailed")
+		themeDefault = DETAILED;
+	else if (preferred == "grid")
+		themeDefault = GRID;
+	else if (preferred == "video")
+		themeDefault = VIDEO;
+
+	if (supportsView(themeDefault) && !supportsView(selectedViewType))
+		selectedViewType = themeDefault;
+
 	if (selectedViewType == AUTOMATIC && gridOnly)
 		selectedViewType = GRID;
 	else if (selectedViewType == AUTOMATIC)
