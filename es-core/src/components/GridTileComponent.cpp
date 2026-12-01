@@ -1,4 +1,7 @@
 #include "GridTileComponent.h"
+#include "components/TextComponent.h"
+
+#include <algorithm>
 
 #include "animations/LambdaAnimation.h"
 #include "resources/TextureResource.h"
@@ -126,15 +129,14 @@ void GridTileComponent::render(const Transform4x4f& parentTrans)
 	const bool useFrameImage = !mCurrentProperties.mFrameImage.empty();
 
 	if (useFrameImage)
-	{
 		mFrame->render(trans);
-		mImage->render(trans);
-	}
 	else
-	{
 		mBackground.render(trans);
+
+	if (mFallbackTitle)
+		mFallbackTitle->render(trans);
+	else
 		mImage->render(trans);
-	}
 }
 
 void GridTileComponent::update(int deltaTime)
@@ -277,8 +279,36 @@ bool GridTileComponent::isSelected() const
 	return mSelected;
 }
 
+void GridTileComponent::setFallbackTitle(const std::string& title)
+{
+	if (title.empty())
+	{
+		mFallbackTitle.reset();
+		return;
+	}
+
+	if (!mFallbackTitle)
+	{
+		const Vector2f size = mDefaultProperties.mSize;
+		const auto font = Font::get(std::max(1, static_cast<int>(std::min(size.x(), size.y()) * 0.19f)));
+		mFallbackTitle = std::make_shared<TextComponent>(mWindow);
+		mFallbackTitle->setFont(font);
+		mFallbackTitle->setSize(size.x() * 0.88f, font->getHeight());
+		mFallbackTitle->setOrigin(0.5f, 0.5f);
+		mFallbackTitle->setHorizontalAlignment(ALIGN_CENTER);
+		mFallbackTitle->setVerticalAlignment(ALIGN_CENTER);
+		mFallbackTitle->setColor(0xFFFFFFFF);
+		mFallbackTitle->setTextStrokeColor(0x000000FF);
+		mFallbackTitle->setTextStrokeSize(1.0f);
+	}
+
+	if (mFallbackTitle->getValue() != title)
+		mFallbackTitle->setText(title);
+}
+
 void GridTileComponent::reset()
 {
+	mFallbackTitle.reset();
 	// Keep the currently bound texture resident. Both grid implementations hide
 	// a tile before rebinding it, so clearing the texture here only creates a
 	// needless release/reacquire cycle and can make dynamic/default artwork blink.
