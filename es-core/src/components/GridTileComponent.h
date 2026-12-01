@@ -12,6 +12,7 @@
 
 class TextureResource;
 class ThemeData;
+class TextComponent;
 
 struct GridTileProperties
 {
@@ -51,6 +52,7 @@ public:
 	bool isSelected() const;
 
 	void reset();
+	void setFallbackTitle(const std::string& title);
 	void setImage(const std::string& path);
 	void setImage(const std::shared_ptr<TextureResource>& texture);
 
@@ -85,6 +87,7 @@ private:
 	std::shared_ptr<ImageComponent> mFrame;
 
 	std::shared_ptr<ImageComponent> mImage;
+	std::shared_ptr<TextComponent> mFallbackTitle;
 
 	// Keep the currently bound path so repeated cursor updates do not
 	// drop/reacquire the same texture. This is especially important for
