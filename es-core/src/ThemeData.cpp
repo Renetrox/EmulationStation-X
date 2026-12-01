@@ -85,6 +85,7 @@ std::map<std::string, std::map<std::string, ThemeData::ElementPropertyType>> The
 		{ "autoLayoutSelectedZoom", FLOAT },
 		{ "gameImage", PATH },
 		{ "showTitleWhenMissingArt", BOOLEAN },
+		{ "scrollbarColor", COLOR },
 		{ "folderImage", PATH },
 		{ "imageSource", STRING },
 		{ "scrollDirection", STRING },
