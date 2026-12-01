@@ -119,6 +119,7 @@ private:
 	bool mCarouselMode;
 	bool mCarouselFill;
 	bool mShowTitleWhenMissingArt = false;
+	unsigned int mScrollbarColor = 0;
 	ScrollDirection mScrollDirection;
 	ImageSource mImageSource;
 	std::function<void(CursorState state)> mCursorChangedCallback;
@@ -172,6 +173,33 @@ void ImageGridComponent<T>::add(const std::string& name, const std::string& imag
 template<typename T>
 bool ImageGridComponent<T>::input(InputConfig* config, Input input)
 {
+	// RetroPie also uses pageup/pagedown as legacy shoulder mappings.
+	const bool keyboard = input.type == TYPE_KEY;
+	const bool shoulder = config->isMappedLike("leftshoulder", input) ||
+		config->isMappedLike("rightshoulder", input);
+	const bool pageUp = !shoulder && (config->isMappedTo("lefttrigger", input) ||
+		(keyboard && input.id == SDLK_PAGEUP));
+	const bool pageDown = !shoulder && (config->isMappedTo("righttrigger", input) ||
+		(keyboard && input.id == SDLK_PAGEDOWN));
+	if (pageUp || pageDown)
+	{
+		const int pageSize = getVisibleCapacity();
+		if (pageSize > 0 && size() > pageSize)
+		{
+			if (input.value)
+			{
+				const int target = std::max(0, std::min(size() - 1,
+					mCursor + (pageUp ? -pageSize : pageSize)));
+				if (target != mCursor)
+				{
+					listInput(target - mCursor);
+					stopScrolling();
+				}
+				return true;
+			}
+		}
+	}
+
 	if(input.value != 0)
 	{
 		int idx = isVertical() ? 0 : 1;
@@ -261,6 +289,25 @@ void ImageGridComponent<T>::render(const Transform4x4f& parentTrans)
 	if (selectedTile != NULL)
 		selectedTile->render(tileTrans);
 
+	const int lanes = getSecondaryVisibleCount();
+	const int visibleLines = getPrimaryVisibleCount();
+	if ((mScrollbarColor & 0xFF) && lanes > 0 && visibleLines > 0 &&
+		size() > getVisibleCapacity() && !isScrollLoop() && !shouldCarouselFill())
+	{
+		const int totalLines = 1 + (size() - 1) / lanes;
+		const int maxStart = totalLines - visibleLines;
+		const int firstLine = std::max(0, std::min(maxStart, mStartPosition / lanes));
+		const float length = isVertical() ? mSize.y() : mSize.x();
+		const float thumb = length * visibleLines / totalLines;
+		const float offset = (length - thumb) * firstLine / maxStart;
+		const float thickness = std::max(1.0f, Renderer::getScreenHeight() * 0.003f);
+		Renderer::setMatrix(trans);
+		if (isVertical())
+			Renderer::drawRect(mSize.x() - thickness, offset, thickness, thumb, mScrollbarColor, mScrollbarColor);
+		else
+			Renderer::drawRect(offset, mSize.y() - thickness, thumb, thickness, mScrollbarColor, mScrollbarColor);
+	}
+
 	listRenderTitleOverlay(trans);
 
 	GuiComponent::renderChildren(trans);
@@ -278,6 +325,7 @@ void ImageGridComponent<T>::applyTheme(const std::shared_ptr<ThemeData>& theme, 
 	const ThemeData::ThemeElement* elem = theme->getElement(view, element, "imagegrid");
 	mShowTitleWhenMissingArt = elem && elem->has("showTitleWhenMissingArt") &&
 		elem->get<bool>("showTitleWhenMissingArt");
+	mScrollbarColor = elem && elem->has("scrollbarColor") ? elem->get<unsigned int>("scrollbarColor") : 0;
 	if (elem)
 	{
 		if (elem->has("margin"))
