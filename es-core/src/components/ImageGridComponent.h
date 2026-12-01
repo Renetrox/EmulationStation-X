@@ -62,9 +62,12 @@ public:
 	void onSizeChanged() override;
 	inline void setCursorChangedCallback(const std::function<void(CursorState state)>& func) { mCursorChangedCallback = func; }
 
+	void setScrollCallback(const std::function<void()>& callback) { mScrollCallback = callback; }
+
 	ImageSource	getImageSource() { return mImageSource; };
 
 protected:
+	void onScroll(int) override { if (mScrollCallback) mScrollCallback(); }
 	virtual void onCursorChanged(const CursorState& state) override;
 
 private:
@@ -118,6 +121,7 @@ private:
 	ScrollDirection mScrollDirection;
 	ImageSource mImageSource;
 	std::function<void(CursorState state)> mCursorChangedCallback;
+	std::function<void()> mScrollCallback;
 };
 
 template<typename T>
