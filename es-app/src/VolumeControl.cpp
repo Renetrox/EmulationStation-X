@@ -258,6 +258,9 @@ int VolumeControl::getVolume() const
 #if defined (__APPLE__)
 	#error TODO: Not implemented for MacOS yet!!!
 #elif defined(__linux__)
+	if (mixerHandle != nullptr)
+		snd_mixer_handle_events(mixerHandle);
+
 	if (mixerElem != nullptr)
 	{
 		//get volume range
