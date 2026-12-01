@@ -1,6 +1,7 @@
 #include "views/gamelist/GridGameListView.h"
 
 #include "ThemeData.h"
+#include "NavigationSounds.h"
 #include "Log.h"
 #include "Window.h"
 #include "animations/LambdaAnimation.h"
@@ -216,6 +217,11 @@ void GridGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
 	using namespace ThemeFlags;
 
 	mGrid.applyTheme(theme, getName(), "gamegrid", ALL);
+	const auto scrollSound = NavigationSounds::getFromTheme(theme, "scroll");
+	mGrid.setScrollCallback([scrollSound]() {
+		if (scrollSound)
+			scrollSound->play();
+	});
 	mName.applyTheme(theme, getName(), "md_name", ALL);
 	mBackground.applyTheme(theme, getName(), "md_background", POSITION | SIZE | Z_INDEX | ROTATION | VISIBLE);
 	mMarquee.applyTheme(theme, getName(), "md_marquee", POSITION | SIZE | Z_INDEX | ROTATION | VISIBLE);
