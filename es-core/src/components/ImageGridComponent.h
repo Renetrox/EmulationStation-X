@@ -269,9 +269,9 @@ void ImageGridComponent<T>::render(const Transform4x4f& parentTrans)
 	float scaleY = trans.r1().y();
 
 	Vector2i pos((int)Math::round(trans.translation()[0]), (int)Math::round(trans.translation()[1]));
-	Vector2i size((int)Math::round(mSize.x() * scaleX), (int)Math::round(mSize.y() * scaleY));
+	Vector2i clipSize((int)Math::round(mSize.x() * scaleX), (int)Math::round(mSize.y() * scaleY));
 
-	Renderer::pushClipRect(pos, size);
+	Renderer::pushClipRect(pos, clipSize);
 
 	std::shared_ptr<GridTileComponent> selectedTile = NULL;
 	for(auto it = mTiles.begin(); it != mTiles.end(); it++)
