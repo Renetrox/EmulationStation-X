@@ -427,7 +427,7 @@ int main(int argc, char* argv[])
 
 	bool running = true;
 #ifdef __linux__
-	auto volumeInfo = std::make_unique<VolumeInfoComponent>(&window);
+	std::unique_ptr<VolumeInfoComponent> volumeInfo(new VolumeInfoComponent(&window));
 #endif
 
 	while(running)
