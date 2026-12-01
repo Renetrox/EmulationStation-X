@@ -251,6 +251,20 @@ void VolumeControl::deinit()
 #endif
 }
 
+bool VolumeControl::isAvailable() const
+{
+#if defined(__linux__)
+	long minimum = 0, maximum = 0;
+	return mixerElem && snd_mixer_selem_has_playback_volume(mixerElem) &&
+		snd_mixer_selem_get_playback_volume_range(mixerElem, &minimum, &maximum) == 0 &&
+		maximum > minimum;
+#elif defined(WIN32) || defined(_WIN32)
+	return mixerHandle != nullptr || endpointVolume != nullptr;
+#else
+	return false;
+#endif
+}
+
 int VolumeControl::getVolume() const
 {
 	int volume = 0;
@@ -263,10 +277,15 @@ int VolumeControl::getVolume() const
 
 	if (mixerElem != nullptr)
 	{
+		int enabled = 1;
+		if (snd_mixer_selem_has_playback_switch(mixerElem) &&
+			snd_mixer_selem_get_playback_switch(mixerElem, SND_MIXER_SCHN_FRONT_LEFT, &enabled) == 0 &&
+			!enabled)
+			return 0;
 		//get volume range
 		long minVolume;
 		long maxVolume;
-		if (snd_mixer_selem_get_playback_volume_range(mixerElem, &minVolume, &maxVolume) == 0)
+		if (snd_mixer_selem_get_playback_volume_range(mixerElem, &minVolume, &maxVolume) == 0 && maxVolume > minVolume)
 		{
 			//ok. now get volume
 			long rawVolume;
@@ -364,10 +383,14 @@ void VolumeControl::setVolume(int volume)
 		{
 			//ok. bring into minVolume-maxVolume range and set
 			long rawVolume = (volume * (maxVolume - minVolume) / 100) + minVolume;
-			if (snd_mixer_selem_set_playback_volume(mixerElem, SND_MIXER_SCHN_FRONT_LEFT, rawVolume) < 0
-				|| snd_mixer_selem_set_playback_volume(mixerElem, SND_MIXER_SCHN_FRONT_RIGHT, rawVolume) < 0)
+			if (snd_mixer_selem_set_playback_volume_all(mixerElem, rawVolume) < 0)
 			{
 				LOG(LogError) << "VolumeControl::setVolume() - Failed to set mixer volume!";
+			}
+			else if (snd_mixer_selem_has_playback_switch(mixerElem) &&
+				snd_mixer_selem_set_playback_switch_all(mixerElem, volume > 0 ? 1 : 0) < 0)
+			{
+				LOG(LogError) << "VolumeControl::setVolume() - Failed to set mixer playback switch!";
 			}
 		}
 		else

@@ -604,6 +604,17 @@ void Window::textInput(const char* text)
 		peekGui()->textInput(text);
 }
 
+void Window::wakeForUserActivity()
+{
+	mTimeSinceLastInput = 0;
+	if (mSleeping)
+	{
+		mSleeping = false;
+		onWake();
+	}
+	cancelScreenSaver();
+}
+
 void Window::input(InputConfig* config, Input input)
 {
 	if (mScreenSaver && mScreenSaver->isScreenSaverActive() && Settings::getInstance()->getBool("ScreenSaverControls")

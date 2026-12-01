@@ -3,6 +3,9 @@
 
 #include "guis/GuiDetectDevice.h"
 #include "components/VolumeInfoComponent.h"
+#include "VolumeControl.h"
+#include "VolumeKeyHandler.h"
+#include <SDL_video.h>
 #include <algorithm>
 #include <memory>
 #include "guis/GuiMsgBox.h"
@@ -428,6 +431,10 @@ int main(int argc, char* argv[])
 	bool running = true;
 #ifdef __linux__
 	std::unique_ptr<VolumeInfoComponent> volumeInfo(new VolumeInfoComponent(&window));
+	VolumeKeyHandler volumeKeys(SDL_GetCurrentVideoDriver());
+	LOG(LogInfo) << "Volume keys: SDL driver="
+		<< (SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "unknown")
+		<< ", direct handling=" << volumeKeys.enabled();
 #endif
 
 	while(running)
@@ -444,6 +451,27 @@ int main(int argc, char* argv[])
 		{
 			do
 			{
+#ifdef __linux__
+				if (volumeKeys.handle(event, [] {
+					auto& volume = VolumeControl::getInstance();
+					if (!volume->isAvailable())
+					{
+						LOG(LogWarning) << "Volume key received, but the configured ALSA mixer is unavailable";
+						return -1;
+					}
+					return volume->getVolume();
+				}, [](int target) {
+					auto& volume = VolumeControl::getInstance();
+					volume->setVolume(target);
+					LOG(LogInfo) << "Volume key: requested=" << target
+						<< "%, actual=" << volume->getVolume() << "%";
+				}))
+				{
+					if (event.type == SDL_KEYDOWN)
+						window.wakeForUserActivity();
+					continue;
+				}
+#endif
 				InputManager::getInstance()->parseEvent(event, &window);
 
 				if(event.type == SDL_QUIT)

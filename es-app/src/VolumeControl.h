@@ -52,6 +52,7 @@ public:
 	void deinit();
 
 	int getVolume() const;
+	bool isAvailable() const;
 	void setVolume(int volume);
 
 	~VolumeControl();

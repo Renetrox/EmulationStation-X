@@ -67,6 +67,7 @@ public:
 	void normalizeNextUpdate();
 
 	inline bool isSleeping() const { return mSleeping; }
+	void wakeForUserActivity();
 	bool getAllowSleep();
 	void setAllowSleep(bool sleep);
 
