@@ -2,9 +2,6 @@
 //http://www.aloshi.com
 
 #include "guis/GuiDetectDevice.h"
-#include "components/VolumeInfoComponent.h"
-#include <algorithm>
-#include <memory>
 #include "guis/GuiMsgBox.h"
 #include "utils/FileSystemUtil.h"
 #include "utils/ProfilingUtil.h"
@@ -426,21 +423,13 @@ int main(int argc, char* argv[])
 	int ps_time = SDL_GetTicks();
 
 	bool running = true;
-#ifdef __linux__
-	std::unique_ptr<VolumeInfoComponent> volumeInfo(new VolumeInfoComponent(&window));
-#endif
 
 	while(running)
 	{
 		SDL_Event event;
 		bool ps_standby = PowerSaver::getState() && (int) SDL_GetTicks() - ps_time > PowerSaver::getMode();
 
-		int eventTimeout = PowerSaver::getTimeout();
-#ifdef __linux__
-		if (ps_standby && !window.isSleeping())
-			eventTimeout = eventTimeout < 0 ? 100 : std::min(eventTimeout, 100);
-#endif
-		if(ps_standby ? SDL_WaitEventTimeout(&event, eventTimeout) : SDL_PollEvent(&event))
+		if(ps_standby ? SDL_WaitEventTimeout(&event, PowerSaver::getTimeout()) : SDL_PollEvent(&event))
 		{
 			do
 			{
@@ -480,18 +469,10 @@ int main(int argc, char* argv[])
 		BackgroundMusicManager::getInstance().update(deltaTime);
 
 		window.render();
-#ifdef __linux__
-		volumeInfo->update(deltaTime);
-		volumeInfo->render(Transform4x4f::Identity());
-#endif
 		Renderer::swapBuffers();
 
 		Log::flush();
 	}
-
-#ifdef __linux__
-	volumeInfo.reset();
-#endif
 
 	while(window.peekGui() != ViewController::get())
 		delete window.peekGui();
