@@ -46,6 +46,7 @@ protected:
 
 private:
 	void updateInfoPanel();
+	void updateGameCounter();
 	const std::string getImagePath(FileData* file);
 
 	void initMDLabels();
@@ -69,6 +70,7 @@ private:
 	DateTimeComponent mLastPlayed;
 	TextComponent mPlayCount;
 	TextComponent mName;
+	TextComponent mGameCounter;
 
 	std::vector<TextComponent*> getMDLabels();
 	std::vector<GuiComponent*> getMDValues();
