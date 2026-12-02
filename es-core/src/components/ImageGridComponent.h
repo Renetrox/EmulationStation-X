@@ -64,6 +64,7 @@ public:
 
 	void setScrollCallback(const std::function<void()>& callback) { mScrollCallback = callback; }
 
+	int getCursorIndex() const { return mCursor; }
 	ImageSource	getImageSource() { return mImageSource; };
 
 protected:
