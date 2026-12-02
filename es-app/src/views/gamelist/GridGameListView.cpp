@@ -72,6 +72,7 @@ GridGameListView::GridGameListView(Window* window, FileData* root) :
 	mLastPlayed(window),
 	mPlayCount(window),
 	mName(window),
+	mGameCounter(window),
 	mDescContainer(window, DESCRIPTION_SCROLL_DELAY),
 	mDescription(window)
 {
@@ -145,6 +146,8 @@ GridGameListView::GridGameListView(Window* window, FileData* root) :
 	mName.setFont(Font::get(FONT_SIZE_MEDIUM));
 	mName.setHorizontalAlignment(ALIGN_CENTER);
 	addChild(&mName);
+	mGameCounter.setVisible(false);
+	addChild(&mGameCounter);
 
 	// Descripción
 	mDescContainer.setPosition(mSize.x() * 0.63f, mSize.y() * 0.44f);
@@ -223,6 +226,7 @@ void GridGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
 			scrollSound->play();
 	});
 	mName.applyTheme(theme, getName(), "md_name", ALL);
+	applyIfExistsOrHide(mGameCounter, theme, getName(), "md_gamecounter", "text", ALL ^ TEXT);
 	mBackground.applyTheme(theme, getName(), "md_background", POSITION | SIZE | Z_INDEX | ROTATION | VISIBLE);
 	mMarquee.applyTheme(theme, getName(), "md_marquee", POSITION | SIZE | Z_INDEX | ROTATION | VISIBLE);
 	mImage.applyTheme(theme, getName(), "md_image", POSITION | SIZE | Z_INDEX | ROTATION | VISIBLE);
@@ -392,6 +396,7 @@ void GridGameListView::populateList(const std::vector<FileData*>& files)
 	{
 		addPlaceholder();
 	}
+	updateGameCounter();
 }
 
 void GridGameListView::remove(FileData* game, bool deleteFile, bool refreshView)
@@ -419,6 +424,7 @@ void GridGameListView::remove(FileData* game, bool deleteFile, bool refreshView)
 	if (mGrid.size() == 0)
 		addPlaceholder();
 
+	updateGameCounter();
 	delete game;
 
 	if (refreshView)
@@ -442,8 +448,22 @@ void GridGameListView::addPlaceholder()
 	mGrid.add(placeholder->getName(), "", placeholder);
 }
 
+void GridGameListView::updateGameCounter()
+{
+	if (!mGameCounter.isVisible())
+		return;
+
+	std::string value;
+	if (mGrid.size() > 0 && !mGrid.getSelected()->isPlaceHolder())
+		value = std::to_string(mGrid.getCursorIndex() + 1) + "/" + std::to_string(mGrid.size());
+
+	if (mGameCounter.getValue() != value)
+		mGameCounter.setValue(value);
+}
+
 void GridGameListView::updateInfoPanel()
 {
+	updateGameCounter();
 	FileData* file = (mGrid.size() == 0 || mGrid.isScrolling()) ? nullptr : mGrid.getSelected();
 
 	bool fadingOut;
