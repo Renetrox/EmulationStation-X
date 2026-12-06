@@ -35,6 +35,7 @@ public:
 	void setTextStrokeSize(float size);
 
 	void render(const Transform4x4f& parentTrans) override;
+	void update(int deltaTime) override;
 
 	std::string getValue() const override;
 	void setValue(const std::string& value) override;
@@ -73,6 +74,9 @@ private:
 	float mLineSpacing;
 
 	float mStrokeSize;
+	bool mNameScroll = false;
+	float mScrollOverflow = 0.0f;
+	float mScrollElapsed = 0.0f;
 };
 
 #endif // ES_CORE_COMPONENTS_TEXT_COMPONENT_H
