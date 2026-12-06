@@ -3,6 +3,8 @@
 #include "utils/StringUtil.h"
 #include "Log.h"
 #include "Settings.h"
+#include <algorithm>
+#include <cmath>
 
 TextComponent::TextComponent(Window* window) : GuiComponent(window),
     mFont(Font::get(FONT_SIZE_MEDIUM)), mUppercase(false),
@@ -103,6 +105,8 @@ unsigned char TextComponent::getOpacity() const
 
 void TextComponent::setText(const std::string& text)
 {
+    if (mText == text)
+        return;
     mText = text;
     onTextChanged();
 }
@@ -140,6 +144,17 @@ std::string TextComponent::getValue() const
     return mText;
 }
 
+void TextComponent::update(int deltaTime)
+{
+    GuiComponent::update(deltaTime);
+    if (mScrollOverflow > 0.0f && isVisible())
+    {
+        const float travel = mScrollOverflow / 0.035f;
+        const float cycle = 3000.0f + 2.0f * travel;
+        mScrollElapsed = std::fmod(mScrollElapsed + std::max(0, deltaTime), cycle);
+    }
+}
+
 void TextComponent::render(const Transform4x4f& parentTrans)
 {
     if (!isVisible() || !mFont)
@@ -169,8 +184,25 @@ void TextComponent::render(const Transform4x4f& parentTrans)
     case ALIGN_CENTER: yOff = (getSize().y() - size.y()) / 2.0f; break;
     }
 
+    float xOff = 0.0f;
+    const bool scrolling = mScrollOverflow > 0.0f;
+    if (scrolling)
+    {
+        const float travel = mScrollOverflow / 0.035f;
+        const float t = mScrollElapsed;
+        xOff = -std::max(0.0f, std::min(mScrollOverflow,
+            (t < 1500.0f + travel + 1500.0f)
+                ? (t - 1500.0f) * 0.035f
+                : (3000.0f + 2.0f * travel - t) * 0.035f));
+        const Vector3f pos = trans.translation();
+        const Vector3f end = trans * Vector3f(mSize.x(), mSize.y(), 0);
+        Renderer::pushClipRect(Vector2i((int)pos.x(), (int)pos.y()),
+            Vector2i(std::max(1, (int)(end.x() - pos.x())),
+                     std::max(1, (int)(end.y() - pos.y()))));
+    }
+
     Transform4x4f baseTrans = trans;
-    baseTrans.translate(Vector3f(0.0f, yOff, 0.0f));
+    baseTrans.translate(Vector3f(xOff, yOff, 0.0f));
 
     // ===============================
     //       STROKE / BORDE
@@ -206,6 +238,8 @@ void TextComponent::render(const Transform4x4f& parentTrans)
     // ===============================
     Renderer::setMatrix(baseTrans);
     mFont->renderTextCache(mTextCache.get());
+    if (scrolling)
+        Renderer::popClipRect();
 }
 
 std::string TextComponent::calculateExtent(bool allow_wrapping)
@@ -228,6 +262,8 @@ std::string TextComponent::calculateExtent(bool allow_wrapping)
 
 void TextComponent::onTextChanged()
 {
+    mScrollElapsed = 0.0f;
+    mScrollOverflow = 0.0f;
     if (!mFont || mText.empty())
     {
         mTextCache.reset();
@@ -237,7 +273,15 @@ void TextComponent::onTextChanged()
     std::string text = calculateExtent(mSize.y() > mFont->getHeight(mLineSpacing));
     const bool oneLine = (mSize.y() > 0 && mSize.y() <= mFont->getHeight(mLineSpacing));
 
-    if (oneLine)
+    if (mNameScroll && oneLine && !mAutoCalcExtent.x() &&
+        !mAutoCalcExtent.y() && mSize.x() > 0 && text.find('\n') == std::string::npos)
+    {
+        const float width = mFont->sizeText(text).x();
+        if (width > mSize.x())
+            mScrollOverflow = width - mSize.x();
+    }
+
+    if (oneLine && mScrollOverflow <= 0.0f)
     {
         bool shorten = false;
         size_t newline = text.find('\n');
@@ -265,8 +309,8 @@ void TextComponent::onTextChanged()
             text,
             Vector2f(0, 0),
             (mColor >> 8 << 8) | mOpacity,
-            mSize.x(),
-            mHorizontalAlignment,
+            mScrollOverflow > 0.0f ? 0.0f : mSize.x(),
+            mScrollOverflow > 0.0f ? ALIGN_LEFT : mHorizontalAlignment,
             mLineSpacing
         ));
 }
@@ -286,6 +330,12 @@ void TextComponent::applyTheme(const std::shared_ptr<ThemeData>& theme,
     const ThemeData::ThemeElement* elem = theme->getElement(view, element, "text");
     if (!elem)
         return;
+
+    // Scope legacy autoScroll to name elements; other text stays unchanged.
+    mNameScroll = element == "md_name" || element == "systemName" ||
+                  element == "systemname" || element == "system-name";
+    if (mNameScroll && elem->has("autoScroll"))
+        mNameScroll = elem->get<bool>("autoScroll");
 
     if (properties & COLOR && elem->has("color"))
         setColor(elem->get<unsigned int>("color"));
