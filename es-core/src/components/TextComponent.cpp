@@ -149,8 +149,9 @@ void TextComponent::update(int deltaTime)
     GuiComponent::update(deltaTime);
     if (mScrollOverflow > 0.0f && isVisible())
     {
-        const float travel = mScrollOverflow / 0.035f;
-        const float cycle = 3000.0f + 2.0f * travel;
+        const float speed = std::max(0.001f, mFont->sizeText("ABCDEFGHIJKLMNOPQRSTUVWXYZ").x() * 0.000247f);
+        const float travel = mScrollOverflow / speed;
+        const float cycle = 4500.0f + 2.0f * travel;
         mScrollElapsed = std::fmod(mScrollElapsed + std::max(0, deltaTime), cycle);
     }
 }
@@ -188,12 +189,13 @@ void TextComponent::render(const Transform4x4f& parentTrans)
     const bool scrolling = mScrollOverflow > 0.0f;
     if (scrolling)
     {
-        const float travel = mScrollOverflow / 0.035f;
+        const float speed = std::max(0.001f, mFont->sizeText("ABCDEFGHIJKLMNOPQRSTUVWXYZ").x() * 0.000247f);
+        const float travel = mScrollOverflow / speed;
         const float t = mScrollElapsed;
         xOff = -std::max(0.0f, std::min(mScrollOverflow,
-            (t < 1500.0f + travel + 1500.0f)
-                ? (t - 1500.0f) * 0.035f
-                : (3000.0f + 2.0f * travel - t) * 0.035f));
+            (t < 4500.0f + travel)
+                ? (t - 3000.0f) * speed
+                : (4500.0f + 2.0f * travel - t) * speed));
         const Vector3f pos = trans.translation();
         const Vector3f end = trans * Vector3f(mSize.x(), mSize.y(), 0);
         Renderer::pushClipRect(Vector2i((int)pos.x(), (int)pos.y()),
