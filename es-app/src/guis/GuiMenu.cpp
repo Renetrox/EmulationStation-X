@@ -149,6 +149,7 @@ GuiMenu::GuiMenu(Window* window)
 
 	bool isFullUI = UIModeController::getInstance()->isUIModeFull();
 	unsigned int menuColor = getMenuTextColor();
+	addEntry(menuLabel("🔍", "SEARCH GAMES"), menuColor, true, [] { ViewController::get()->showGlobalGameSearch(); });
 if (isFullUI)
 {
 	// ES-X: interfaz y apariencia.

@@ -5,6 +5,13 @@
 #include "animations/LaunchAnimation.h"
 #include "animations/MoveCameraAnimation.h"
 #include "guis/GuiMenu.h"
+#include "guis/GuiTextEditKeyboardPopup.h"
+#include "guis/GuiMsgBox.h"
+#include "components/MenuComponent.h"
+#include "GlobalGameSearch.h"
+#include <algorithm>
+#include <memory>
+#include <vector>
 #include "views/gamelist/DetailedGameListView.h"
 #include "views/gamelist/IGameListView.h"
 #include "views/gamelist/GridGameListView.h"
@@ -522,6 +529,188 @@ std::shared_ptr<SystemView> ViewController::getSystemListView()
 		mWindow->applyClockTheme(SystemData::sSystemVector.front()->getTheme());
 
 	return mSystemListView;
+}
+
+
+namespace
+{
+struct GlobalSearchHit
+{
+    std::string system;
+    std::string systemLabel;
+    std::string path;
+    std::string title;
+    std::string sortTitle;
+    int score;
+};
+using GlobalSearchHits = std::vector<GlobalSearchHit>;
+
+bool searchableGame(FileData* game)
+{
+    if (!game || game->getType() != GAME ||
+        game->metadata.get("hidden") == "true")
+        return false;
+    if (UIModeController::getInstance()->isUIModeKid() &&
+        game->metadata.get("kidgame") != "true")
+        return false;
+    return true;
+}
+
+GlobalSearchHits collectGlobalSearch(const std::string& query)
+{
+    GlobalSearchHits hits;
+    for (auto* system : SystemData::sSystemVector)
+    {
+        if (!system || !system->isGameSystem() || system->isCollection())
+            continue;
+        // Respect existing filters as well as the explicit hidden/kid guard.
+        for (auto* game : system->getRootFolder()->getFilesRecursive(GAME, true))
+        {
+            if (!searchableGame(game))
+                continue;
+            const auto title = game->getName();
+            const int score = GlobalGameSearch::score(title, game->getFileName(), query);
+            if (score >= 0)
+                hits.push_back({system->getName(), system->getFullName(),
+                    game->getPath(), title, GlobalGameSearch::fold(title), score});
+        }
+    }
+    std::sort(hits.begin(), hits.end(), [](const GlobalSearchHit& a, const GlobalSearchHit& b) {
+        if (a.score != b.score) return a.score < b.score;
+        if (a.sortTitle != b.sortTitle) return a.sortTitle < b.sortTitle;
+        if (a.system != b.system) return a.system < b.system;
+        return a.path < b.path;
+    });
+    return hits;
+}
+
+// Store stable system/path identifiers, not FileData pointers across popup lifetime.
+FileData* resolveGlobalSearchHit(const GlobalSearchHit& hit)
+{
+    for (auto* system : SystemData::sSystemVector)
+    {
+        if (!system || system->getName() != hit.system ||
+            !system->isGameSystem() || system->isCollection())
+            continue;
+        for (auto* game : system->getRootFolder()->getFilesRecursive(GAME, true))
+            if (game->getPath() == hit.path && searchableGame(game))
+                return game;
+    }
+    return nullptr;
+}
+
+class GuiGlobalSearchResults : public GuiComponent
+{
+public:
+    GuiGlobalSearchResults(Window* window, std::shared_ptr<const GlobalSearchHits> hits,
+                           size_t page = 0)
+        : GuiComponent(window), mHits(std::move(hits)), mPage(page),
+          mMenu(window, es_translate("SEARCH RESULTS").c_str())
+    {
+        const auto start = mPage * pageSize();
+        const auto end = std::min(start + pageSize(), mHits->size());
+        const std::string title = es_translate("SEARCH RESULTS") + " (" +
+            std::to_string(mHits->size()) + ") " + std::to_string(mPage + 1) +
+            "/" + std::to_string((mHits->size() + pageSize() - 1) / pageSize());
+        mMenu.setTitle(title.c_str(), Font::get(FONT_SIZE_MEDIUM));
+        if (mPage > 0)
+            addRow(es_translate("PREVIOUS PAGE"), [this] { mPageDelta = -1; });
+        for (size_t i = start; i < end; ++i)
+        {
+            const auto& hit = (*mHits)[i];
+            addRow(hit.title + " [" + hit.systemLabel + "]",
+                   [this, i] { mSelected = i; });
+        }
+        if (end < mHits->size())
+            addRow(es_translate("NEXT PAGE"), [this] { mPageDelta = 1; });
+        addChild(&mMenu);
+        setSize(mMenu.getSize());
+        setPosition((Renderer::getScreenWidth() - mSize.x()) / 2,
+                    (Renderer::getScreenHeight() - mSize.y()) / 2);
+    }
+
+    bool input(InputConfig* config, Input input) override
+    {
+        if (input.value && config->isMappedTo("b", input))
+        {
+            delete this;
+            return true;
+        }
+        const bool handled = GuiComponent::input(config, input);
+        // Row callbacks only set flags; destroy the popup after the list input returns.
+        if (mPageDelta)
+        {
+            auto hits = mHits;
+            const size_t page = mPageDelta < 0 ? mPage - 1 : mPage + 1;
+            Window* window = mWindow;
+            delete this;
+            window->pushGui(new GuiGlobalSearchResults(window, hits, page));
+            return true;
+        }
+        if (mSelected < mHits->size())
+        {
+            const auto hit = (*mHits)[mSelected];
+            Window* window = mWindow;
+            delete this;
+            auto* game = resolveGlobalSearchHit(hit);
+            if (!game)
+            {
+                window->pushGui(new GuiMsgBox(window, es_translate("NO GAMES FIT THAT CRITERIA.")));
+                return true;
+            }
+            // If opened from the main menu, close it only upon selecting a result.
+            if (auto* menu = dynamic_cast<GuiMenu*>(window->peekGui()))
+                delete menu;
+            auto* vc = ViewController::get();
+            vc->goToGameList(game->getSystem());
+            vc->getGameListView(game->getSystem())->setCursor(game);
+            return true;
+        }
+        return handled;
+    }
+
+    std::vector<HelpPrompt> getHelpPrompts() override
+    {
+        auto prompts = mMenu.getHelpPrompts();
+        prompts.push_back(HelpPrompt("b", es_translate("BACK")));
+        return prompts;
+    }
+
+private:
+    static size_t pageSize() { return 40; }
+    void addRow(const std::string& label, const std::function<void()>& callback)
+    {
+        ComponentListRow row;
+        const unsigned int color = Settings::getInstance()->getBool("MenuDark")
+            ? 0xFFFFFFFF : 0x777777FF;
+        row.addElement(std::make_shared<TextComponent>(mWindow, label,
+            Font::get(FONT_SIZE_MEDIUM), color), true);
+        row.makeAcceptInputHandler(callback);
+        mMenu.addRow(row);
+    }
+
+    std::shared_ptr<const GlobalSearchHits> mHits;
+    size_t mPage;
+    MenuComponent mMenu;
+    size_t mSelected = static_cast<size_t>(-1);
+    int mPageDelta = 0;
+};
+}
+
+void ViewController::showGlobalGameSearch()
+{
+    Window* window = mWindow;
+    window->pushGui(new GuiTextEditKeyboardPopup(window, es_translate("SEARCH GAMES"), "",
+        [window](const std::string& value) {
+            const auto query = GlobalGameSearch::fold(value);
+            if (query.empty())
+                return;
+            auto hits = std::make_shared<const GlobalSearchHits>(collectGlobalSearch(query));
+            if (hits->empty())
+                window->pushGui(new GuiMsgBox(window, es_translate("NO GAMES FIT THAT CRITERIA.")));
+            else
+                window->pushGui(new GuiGlobalSearchResults(window, hits));
+        }, false));
 }
 
 bool ViewController::input(InputConfig* config, Input input)

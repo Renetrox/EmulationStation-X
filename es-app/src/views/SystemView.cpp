@@ -994,6 +994,14 @@ bool SystemView::input(InputConfig* config, Input input)
 		const bool gridMode = mCarousel.displayMode == "grid";
 		const bool carouselIsVertical = (mCarousel.type == VERTICAL || mCarousel.type == VERTICAL_WHEEL);
 
+		if (!mInfoFocus && !(gridMode && selectedHasInfo()) && config->isMappedTo("y", input))
+		{
+			stopScrolling();
+			mSystemGridHeldX = mSystemGridHeldY = 0;
+			ViewController::get()->showGlobalGameSearch();
+			return true;
+		}
+
 		if (!mInfoFocus)
 		{
 			if (selectedHasInfo() && !gridMode)
@@ -1586,6 +1594,8 @@ std::vector<HelpPrompt> SystemView::getHelpPrompts()
 
 		prompts.push_back(HelpPrompt("a", loc.translate("SELECT")));
 		prompts.push_back(HelpPrompt("x", loc.translate("RANDOM")));
+		if (!(gridMode && selectedHasInfo()))
+			prompts.push_back(HelpPrompt("y", loc.translate("SEARCH")));
 
 		if (selectedHasInfo())
 		{

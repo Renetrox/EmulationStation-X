@@ -1,0 +1,20 @@
+name: Global game search tests
+on:
+  push:
+    branches: [test/global-game-search]
+    paths:
+      - 'es-app/src/GlobalGameSearch.h'
+      - 'tests/test_global_game_search.cpp'
+      - '.github/workflows/test-global-game-search.yml'
+  pull_request:
+    paths:
+      - 'es-app/src/GlobalGameSearch.h'
+      - 'tests/test_global_game_search.cpp'
+      - '.github/workflows/test-global-game-search.yml'
+  workflow_dispatch:
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++11 -Wall -Wextra -pedantic tests/test_global_game_search.cpp -o /tmp/test_global_game_search && /tmp/test_global_game_search

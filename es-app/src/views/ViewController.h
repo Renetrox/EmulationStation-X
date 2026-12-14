@@ -36,6 +36,7 @@ public:
 	void goToGameList(SystemData* system);
 	void goToSystemView(SystemData* system);
 	void goToStart();
+	void showGlobalGameSearch();
 	void ReloadAndGoToStart();
 
 	void onFileChanged(FileData* file, FileChangeType change);
