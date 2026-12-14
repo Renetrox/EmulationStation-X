@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <memory>
 #include <vector>
+#include <map>
+#include "NavigationSounds.h"
 #include "views/gamelist/DetailedGameListView.h"
 #include "views/gamelist/IGameListView.h"
 #include "views/gamelist/GridGameListView.h"
@@ -288,7 +290,7 @@ void ViewController::onFileChanged(FileData* file, FileChangeType change)
 		it->second->onFileChanged(file, change);
 }
 
-void ViewController::launch(FileData* game, Vector3f center)
+void ViewController::launch(FileData* game, Vector3f center, const std::function<void()>& onReturn)
 {
 	if(game->getType() != GAME)
 	{
@@ -323,17 +325,18 @@ void ViewController::launch(FileData* game, Vector3f center)
 		auto fadeFunc = [this](float t) {
 			mFadeOpacity = Math::lerp(0.0f, 1.0f, t);
 		};
-		setAnimation(new LambdaAnimation(fadeFunc, 800), 0, [this, game, fadeFunc]
+		setAnimation(new LambdaAnimation(fadeFunc, 800), 0, [this, game, fadeFunc, onReturn]
 		{
 			game->launchGame(mWindow);
 
 			// 🔊 NUEVO: al volver del juego → reanudar música si corresponde
 			BackgroundMusicManager::getInstance().onGameEnded();
 
-			setAnimation(new LambdaAnimation(fadeFunc, 800), 0, [this, game] { mLockInput = false; }, true);
+			setAnimation(new LambdaAnimation(fadeFunc, 800), 0, [this, onReturn] { mLockInput = false; if (onReturn) onReturn(); }, true);
 			this->onFileChanged(game, FILE_METADATA_CHANGED);
 			if (mCurrentView) {
-				this->getGameListView(game->getSystem())->setCursor(game, true);
+				if (!onReturn)
+					this->getGameListView(game->getSystem())->setCursor(game, true);
 				mCurrentView->onShow();
 			}
 		});
@@ -341,7 +344,7 @@ void ViewController::launch(FileData* game, Vector3f center)
 	else if (transition_style == "slide")
 	{
 		// move camera to zoom in on center + fade out, launch game, come back in
-		setAnimation(new LaunchAnimation(mCamera, mFadeOpacity, center, 1500), 0, [this, origCamera, center, game]
+		setAnimation(new LaunchAnimation(mCamera, mFadeOpacity, center, 1500), 0, [this, origCamera, center, game, onReturn]
 		{
 			game->launchGame(mWindow);
 
@@ -349,17 +352,18 @@ void ViewController::launch(FileData* game, Vector3f center)
 			BackgroundMusicManager::getInstance().onGameEnded();
 
 			mCamera = origCamera;
-			setAnimation(new LaunchAnimation(mCamera, mFadeOpacity, center, 600), 0, [this, game] { mLockInput = false; }, true);
+			setAnimation(new LaunchAnimation(mCamera, mFadeOpacity, center, 600), 0, [this, onReturn] { mLockInput = false; if (onReturn) onReturn(); }, true);
 			this->onFileChanged(game, FILE_METADATA_CHANGED);
 			if (mCurrentView) {
-				this->getGameListView(game->getSystem())->setCursor(game, true);
+				if (!onReturn)
+					this->getGameListView(game->getSystem())->setCursor(game, true);
 				mCurrentView->onShow();
 			}
 		});
 	}
 	else
 	{ // instant
-		setAnimation(new LaunchAnimation(mCamera, mFadeOpacity, center, 10), 0, [this, origCamera, center, game]
+		setAnimation(new LaunchAnimation(mCamera, mFadeOpacity, center, 10), 0, [this, origCamera, center, game, onReturn]
 		{
 			game->launchGame(mWindow);
 
@@ -367,10 +371,11 @@ void ViewController::launch(FileData* game, Vector3f center)
 			BackgroundMusicManager::getInstance().onGameEnded();
 
 			mCamera = origCamera;
-			setAnimation(new LaunchAnimation(mCamera, mFadeOpacity, center, 10), 0, [this, game] { mLockInput = false; }, true);
+			setAnimation(new LaunchAnimation(mCamera, mFadeOpacity, center, 10), 0, [this, onReturn] { mLockInput = false; if (onReturn) onReturn(); }, true);
 			this->onFileChanged(game, FILE_METADATA_CHANGED);
 			if (mCurrentView) {
-				this->getGameListView(game->getSystem())->setCursor(game, true);
+				if (!onReturn)
+					this->getGameListView(game->getSystem())->setCursor(game, true);
 				mCurrentView->onShow();
 			}
 		});
@@ -542,6 +547,8 @@ struct GlobalSearchHit
     std::string title;
     std::string sortTitle;
     int score;
+    std::string filename;
+    bool ambiguous;
 };
 using GlobalSearchHits = std::vector<GlobalSearchHit>;
 
@@ -572,7 +579,8 @@ GlobalSearchHits collectGlobalSearch(const std::string& query)
             const int score = GlobalGameSearch::score(title, game->getFileName(), query);
             if (score >= 0)
                 hits.push_back({system->getName(), system->getFullName(),
-                    game->getPath(), title, GlobalGameSearch::fold(title), score});
+                    game->getPath(), title, GlobalGameSearch::fold(title), score,
+                    game->getFileName(), false});
         }
     }
     std::sort(hits.begin(), hits.end(), [](const GlobalSearchHit& a, const GlobalSearchHit& b) {
@@ -581,6 +589,11 @@ GlobalSearchHits collectGlobalSearch(const std::string& query)
         if (a.system != b.system) return a.system < b.system;
         return a.path < b.path;
     });
+    std::map<std::pair<std::string, std::string>, size_t> counts;
+    for (const auto& hit : hits)
+        ++counts[{hit.system, hit.sortTitle}];
+    for (auto& hit : hits)
+        hit.ambiguous = counts[{hit.system, hit.sortTitle}] > 1;
     return hits;
 }
 
@@ -599,12 +612,15 @@ FileData* resolveGlobalSearchHit(const GlobalSearchHit& hit)
     return nullptr;
 }
 
+void openGlobalSearch(Window* window, const std::string& initial, GuiComponent* previous = nullptr);
+
 class GuiGlobalSearchResults : public GuiComponent
 {
 public:
     GuiGlobalSearchResults(Window* window, std::shared_ptr<const GlobalSearchHits> hits,
-                           size_t page = 0)
-        : GuiComponent(window), mHits(std::move(hits)), mPage(page),
+                           const std::string& query, size_t page = 0,
+                           size_t selected = static_cast<size_t>(-1))
+        : GuiComponent(window), mHits(std::move(hits)), mQuery(query), mPage(page),
           mMenu(window, es_translate("SEARCH RESULTS").c_str())
     {
         const auto start = mPage * pageSize();
@@ -614,15 +630,28 @@ public:
             "/" + std::to_string((mHits->size() + pageSize() - 1) / pageSize());
         mMenu.setTitle(title.c_str(), Font::get(FONT_SIZE_MEDIUM));
         if (mPage > 0)
-            addRow(es_translate("PREVIOUS PAGE"), [this] { mPageDelta = -1; });
+            addPageRow(es_translate("PREVIOUS PAGE"), -1);
         for (size_t i = start; i < end; ++i)
         {
             const auto& hit = (*mHits)[i];
-            addRow(hit.title + " [" + hit.systemLabel + "]",
-                   [this, i] { mSelected = i; });
+            std::string label = hit.title + " [" + hit.systemLabel + "]";
+            if (hit.ambiguous && hit.filename != hit.title)
+                label += " - " + hit.filename;
+            ComponentListRow row = makeRow(label);
+            row.input_handler = [this, i](InputConfig* config, Input input) {
+                if (input.value && (config->isMappedTo("a", input) ||
+                                    config->isMappedTo("x", input)))
+                {
+                    mSelected = i;
+                    mGoToSystem = config->isMappedTo("x", input);
+                    return true;
+                }
+                return false;
+            };
+            mMenu.addRow(row, i == selected || (selected == static_cast<size_t>(-1) && i == start));
         }
         if (end < mHits->size())
-            addRow(es_translate("NEXT PAGE"), [this] { mPageDelta = 1; });
+            addPageRow(es_translate("NEXT PAGE"), 1);
         addChild(&mMenu);
         setSize(mMenu.getSize());
         setPosition((Renderer::getScreenWidth() - mSize.x()) / 2,
@@ -636,34 +665,87 @@ public:
             delete this;
             return true;
         }
-        const bool handled = GuiComponent::input(config, input);
-        // Row callbacks only set flags; destroy the popup after the list input returns.
+        if (input.value && config->isMappedTo("y", input))
+        {
+            openGlobalSearch(mWindow, mQuery, this);
+            return true;
+        }
+
+        bool handled = false;
+        if (config->isMappedLike("leftshoulder", input) ||
+            config->isMappedLike("rightshoulder", input))
+        {
+            if (input.value)
+            {
+                if (config->isMappedLike("leftshoulder", input) && mPage > 0)
+                    mPageDelta = -1;
+                else if (config->isMappedLike("rightshoulder", input) &&
+                         (mPage + 1) * pageSize() < mHits->size())
+                    mPageDelta = 1;
+            }
+            handled = true;
+        }
+        else
+            handled = GuiComponent::input(config, input);
+
+        // Destroy only after the row handler has returned.
         if (mPageDelta)
         {
             auto hits = mHits;
+            auto query = mQuery;
             const size_t page = mPageDelta < 0 ? mPage - 1 : mPage + 1;
             Window* window = mWindow;
             delete this;
-            window->pushGui(new GuiGlobalSearchResults(window, hits, page));
+            window->pushGui(new GuiGlobalSearchResults(window, hits, query, page));
             return true;
         }
         if (mSelected < mHits->size())
         {
-            const auto hit = (*mHits)[mSelected];
+            const size_t selected = mSelected;
+            mSelected = static_cast<size_t>(-1);
+            const auto hit = (*mHits)[selected];
             Window* window = mWindow;
-            delete this;
             auto* game = resolveGlobalSearchHit(hit);
             if (!game)
             {
                 window->pushGui(new GuiMsgBox(window, es_translate("NO GAMES FIT THAT CRITERIA.")));
                 return true;
             }
-            // If opened from the main menu, close it only upon selecting a result.
-            if (auto* menu = dynamic_cast<GuiMenu*>(window->peekGui()))
+            auto hits = mHits;
+            auto query = mQuery;
+            const auto page = mPage;
+            const bool goToSystem = mGoToSystem;
+            delete this;
+            // ViewController animations only advance when it is the top GUI.
+            // Close the main menu too, but restore it after direct launch.
+            auto* menu = dynamic_cast<GuiMenu*>(window->peekGui());
+            const bool restoreMenu = menu != nullptr;
+            if (menu)
                 delete menu;
             auto* vc = ViewController::get();
-            vc->goToGameList(game->getSystem());
-            vc->getGameListView(game->getSystem())->setCursor(game);
+            if (goToSystem)
+            {
+                vc->goToGameList(game->getSystem());
+                vc->getGameListView(game->getSystem())->setCursor(game);
+            }
+            else
+            {
+                const auto theme = game->getSystem()->getTheme();
+                if (theme)
+                {
+                    auto sound = NavigationSounds::getFromTheme(theme, "launch");
+                    if (sound) sound->play();
+                }
+                // Use the normal launch path, including Runcommand, hooks,
+                // sound and metadata. Restore the popup only after fade-in.
+                vc->launch(game, Vector3f(Renderer::getScreenWidth() / 2.0f,
+                    Renderer::getScreenHeight() / 2.0f, 0),
+                    [window, hits, query, page, selected, restoreMenu] {
+                        if (restoreMenu)
+                            window->pushGui(new GuiMenu(window));
+                        window->pushGui(new GuiGlobalSearchResults(window, hits, query, page, selected));
+                    });
+            }
             return true;
         }
         return handled;
@@ -671,37 +753,49 @@ public:
 
     std::vector<HelpPrompt> getHelpPrompts() override
     {
-        auto prompts = mMenu.getHelpPrompts();
-        prompts.push_back(HelpPrompt("b", es_translate("BACK")));
-        return prompts;
+        return {
+            HelpPrompt("up/down", es_translate("CHOOSE")),
+            HelpPrompt("a", es_translate("START")),
+            HelpPrompt("x", es_translate("GO TO SYSTEM")),
+            HelpPrompt("y", es_translate("SEARCH")),
+            HelpPrompt("lr", es_translate("PAGE")),
+            HelpPrompt("b", es_translate("BACK"))
+        };
     }
 
 private:
     static size_t pageSize() { return 40; }
-    void addRow(const std::string& label, const std::function<void()>& callback)
+
+    ComponentListRow makeRow(const std::string& label)
     {
         ComponentListRow row;
         const unsigned int color = Settings::getInstance()->getBool("MenuDark")
             ? 0xFFFFFFFF : 0x777777FF;
         row.addElement(std::make_shared<TextComponent>(mWindow, label,
             Font::get(FONT_SIZE_MEDIUM), color), true);
-        row.makeAcceptInputHandler(callback);
+        return row;
+    }
+
+    void addPageRow(const std::string& label, int delta)
+    {
+        auto row = makeRow(label);
+        row.makeAcceptInputHandler([this, delta] { mPageDelta = delta; });
         mMenu.addRow(row);
     }
 
     std::shared_ptr<const GlobalSearchHits> mHits;
+    std::string mQuery;
     size_t mPage;
     MenuComponent mMenu;
     size_t mSelected = static_cast<size_t>(-1);
     int mPageDelta = 0;
+    bool mGoToSystem = false;
 };
-}
 
-void ViewController::showGlobalGameSearch()
+void openGlobalSearch(Window* window, const std::string& initial, GuiComponent* previous)
 {
-    Window* window = mWindow;
-    window->pushGui(new GuiTextEditKeyboardPopup(window, es_translate("SEARCH GAMES"), "",
-        [window](const std::string& value) {
+    window->pushGui(new GuiTextEditKeyboardPopup(window, es_translate("SEARCH GAMES"), initial,
+        [window, previous](const std::string& value) {
             const auto query = GlobalGameSearch::fold(value);
             if (query.empty())
                 return;
@@ -709,8 +803,18 @@ void ViewController::showGlobalGameSearch()
             if (hits->empty())
                 window->pushGui(new GuiMsgBox(window, es_translate("NO GAMES FIT THAT CRITERIA.")));
             else
-                window->pushGui(new GuiGlobalSearchResults(window, hits));
+            {
+                if (previous)
+                    delete previous;
+                window->pushGui(new GuiGlobalSearchResults(window, hits, query));
+            }
         }, false));
+}
+}
+
+void ViewController::showGlobalGameSearch()
+{
+    openGlobalSearch(mWindow, "");
 }
 
 bool ViewController::input(InputConfig* config, Input input)
