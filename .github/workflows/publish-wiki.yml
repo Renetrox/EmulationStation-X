@@ -1,0 +1,49 @@
+name: Publish bilingual ES-X Wiki
+on:
+  push:
+    branches: ['docs/wiki']
+    paths: ['.github/workflows/publish-wiki.yml', 'wiki/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: esx-wiki-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/docs/wiki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish prepared Markdown without force push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          export GIT_TERMINAL_PROMPT=0
+          target="$RUNNER_TEMP/esx-native-wiki"
+          git clone "https://github.com/${GITHUB_REPOSITORY}.wiki.git" "$target"
+          for f in wiki/*.md; do
+            sed -E 's/\]\(([A-Za-z0-9_-]+)\.md\)/](\1)/g' "$f" > "$target/$(basename "$f")"
+          done
+          git -C "$target" add -- '*.md'
+          if git -C "$target" diff --cached --quiet; then
+            echo "Wiki already up to date"
+          else
+            git -C "$target" config user.name 'github-actions[bot]'
+            git -C "$target" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git -C "$target" commit -m "Publish official bilingual ES-X Wiki"
+            git -C "$target" push origin HEAD
+          fi
+          git -C "$target" log -1 --oneline
+          test "$(git -C "$target" rev-parse HEAD)" = "$(git -C "$target" ls-remote origin HEAD | cut -f1)"
+          echo "Verified native Wiki HEAD"
