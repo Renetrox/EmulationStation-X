@@ -10,9 +10,9 @@
 #define CURSOR_REPEAT_SPEED 28 // lower is faster
 
 TextEditComponent::TextEditComponent(Window* window) : GuiComponent(window),
-	mBox(window, ":/textinput_ninepatch.png"), mFocused(false),
-	mScrollOffset(0.0f, 0.0f), mCursor(0), mEditing(false), mFont(Font::get(FONT_SIZE_MEDIUM, FONT_PATH_LIGHT)),
-	mCursorRepeatDir(0)
+	mFocused(false), mEditing(false), mCursor(0), mCursorRepeatTimer(0), mCursorRepeatDir(0),
+	mScrollOffset(0.0f, 0.0f), mBox(window, ":/textinput_ninepatch.png"),
+	mFont(Font::get(FONT_SIZE_MEDIUM, FONT_PATH_LIGHT))
 {
 	addChild(&mBox);
 
@@ -79,6 +79,7 @@ void TextEditComponent::startEditing()
 {
 	SDL_StartTextInput();
 	mEditing = true;
+	mBlinkTime = 0;
 	updateHelpPrompts();
 }
 
@@ -86,6 +87,7 @@ void TextEditComponent::stopEditing()
 {
 	SDL_StopTextInput();
 	mEditing = false;
+	mCursorRepeatDir = 0;
 	updateHelpPrompts();
 }
 
@@ -159,12 +161,7 @@ bool TextEditComponent::input(InputConfig* config, Input input)
 					break;
 
 				case SDLK_DELETE:
-					if(mCursor < mText.length())
-					{
-						// Fake as Backspace one char to the right
-						moveCursor(1);
-						textInput("\b");
-					}
+					deleteForward();
 					break;
 			}
 		}
@@ -178,6 +175,8 @@ bool TextEditComponent::input(InputConfig* config, Input input)
 
 void TextEditComponent::update(int deltaTime)
 {
+	if (mCursorBlink)
+		mBlinkTime = (mBlinkTime + deltaTime) % 1000;
 	updateCursorRepeat(deltaTime);
 	GuiComponent::update(deltaTime);
 }
@@ -192,6 +191,15 @@ void TextEditComponent::updateCursorRepeat(int deltaTime)
 	{
 		moveCursor(mCursorRepeatDir);
 		mCursorRepeatTimer -= CURSOR_REPEAT_SPEED;
+	}
+}
+
+void TextEditComponent::deleteForward()
+{
+	if (mEditing && mCursor < mText.length())
+	{
+		moveCursor(1);
+		textInput("\b");
 	}
 }
 
@@ -222,6 +230,7 @@ void TextEditComponent::onTextChanged()
 
 void TextEditComponent::onCursorChanged()
 {
+	mBlinkTime = 0;
 	if(isMultiline())
 	{
 		Vector2f textSize = mFont->getWrappedTextCursorOffset(mText, getTextAreaSize().x(), mCursor);
@@ -276,7 +285,7 @@ void TextEditComponent::render(const Transform4x4f& parentTrans)
 	Renderer::popClipRect();
 
 	// draw cursor
-	if(mEditing)
+	if(mEditing && (!mCursorBlink || mBlinkTime < 500 || mCursorRepeatDir != 0))
 	{
 		Vector2f cursorPos;
 		if(isMultiline())

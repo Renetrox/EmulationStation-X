@@ -2,539 +2,326 @@
 
 #include "Window.h"
 #include "Settings.h"
+#include "LocaleES.h"
 #include "guis/GuiMsgBox.h"
 #include "renderers/Renderer.h"
 #include "resources/Font.h"
 
+#include <algorithm>
 #include <SDL.h>
-
-#define KEYBOARD_HEIGHT   (Renderer::getScreenHeight() * 0.52f)
-#define KEYBOARD_PADDINGX (Renderer::getScreenWidth() * 0.02f)
-#define KEYBOARD_PADDINGY (Renderer::getScreenWidth() * 0.01f)
-
-#define DELETE_REPEAT_START_DELAY 600
-#define DELETE_REPEAT_SPEED 90
 
 namespace
 {
-	inline bool isMenuDark()
-	{
-		return Settings::getInstance()->getBool("MenuDark");
-	}
+	const int REPEAT_DELAY = 500;
+	const int REPEAT_INTERVAL = 90;
 
-	inline unsigned int getPanelColor()
-	{
-		return isMenuDark() ? 0x101010F2 : 0xF4F4F4F2;
-	}
-
-	inline unsigned int getPanelBorderColor()
-	{
-		return isMenuDark() ? 0x909090FF : 0x707070FF;
-	}
-
-	inline unsigned int getTitleColor()
-	{
-		return isMenuDark() ? 0xFFFFFFFF : 0x222222FF;
-	}
-
-	inline unsigned int getCaseIndicatorColor()
-	{
-		return isMenuDark() ? 0xB0B0B0FF : 0x555555FF;
-	}
-
-	inline bool isPrintableKey(SDL_Keycode key)
-	{
-		// Letras
-		if (key >= SDLK_a && key <= SDLK_z)
-			return true;
-
-		// Números superiores
-		if (key >= SDLK_0 && key <= SDLK_9)
-			return true;
-
-		// Numpad
-		if (key >= SDLK_KP_0 && key <= SDLK_KP_9)
-			return true;
-
-		switch (key)
-		{
-			case SDLK_SPACE:
-			case SDLK_COMMA:
-			case SDLK_PERIOD:
-			case SDLK_SEMICOLON:
-			case SDLK_COLON:
-			case SDLK_MINUS:
-			case SDLK_UNDERSCORE:
-			case SDLK_PLUS:
-			case SDLK_EQUALS:
-			case SDLK_EXCLAIM:
-			case SDLK_QUOTEDBL:
-			case SDLK_HASH:
-			case SDLK_DOLLAR:
-			case SDLK_PERCENT:
-			case SDLK_AMPERSAND:
-			case SDLK_QUOTE:
-			case SDLK_LEFTPAREN:
-			case SDLK_RIGHTPAREN:
-			case SDLK_ASTERISK:
-			case SDLK_SLASH:
-			case SDLK_BACKSLASH:
-			case SDLK_QUESTION:
-			case SDLK_AT:
-			case SDLK_LEFTBRACKET:
-			case SDLK_RIGHTBRACKET:
-			case SDLK_BACKQUOTE:
-			case SDLK_CARET:
-			case SDLK_LESS:
-			case SDLK_GREATER:
-				return true;
-			default:
-				break;
-		}
-
-		return false;
-	}
+	bool isMenuDark() { return Settings::getInstance()->getBool("MenuDark"); }
+	unsigned int getPanelColor() { return isMenuDark() ? 0x101010F2 : 0xF4F4F4F2; }
+	unsigned int getPanelBorderColor() { return isMenuDark() ? 0x909090FF : 0x707070FF; }
+	unsigned int getTitleColor() { return isMenuDark() ? 0xFFFFFFFF : 0x222222FF; }
+	unsigned int getCaseIndicatorColor() { return isMenuDark() ? 0xB0B0B0FF : 0x555555FF; }
 }
 
-GuiTextEditKeyboardPopup::GuiTextEditKeyboardPopup(
-	Window* window,
-	const std::string& title,
-	const std::string& initValue,
-	const std::function<void(const std::string&)>& okCallback,
+GuiTextEditKeyboardPopup::GuiTextEditKeyboardPopup(Window* window, const std::string& title,
+	const std::string& initValue, const std::function<void(const std::string&)>& okCallback,
 	bool multiLine)
-	: GuiComponent(window)
-	, mBackground(window, "")
-	, mGrid(window, Vector2i(1, 3))
-	, mKeyboardGrid(nullptr)
-	, mOkCallback(okCallback)
-	, mMultiLine(multiLine)
-	, mShift(false)
-	, mDeleteRepeat(false)
-	, mTextEditActive(false)
-	, mDeleteRepeatTimer(0)
-	, mNavigationRepeatTimer(0)
-	, mNavigationRepeatDirX(0)
-	, mNavigationRepeatDirY(0)
-	, mHorizontalKeyCount(0)
-	, mInitValue(initValue)
+	: GuiComponent(window), mGrid(window, Vector2i(1, 3)), mKeys(VirtualKeyboard::layout(multiLine)),
+	  mOkCallback(okCallback), mMultiLine(multiLine), mInitValue(initValue)
 {
 	addChild(&mGrid);
-
-	mTitle = std::make_shared<TextComponent>(
-		window,
-		title,
-		Font::get(FONT_SIZE_MEDIUM),
-		getTitleColor(),
-		ALIGN_CENTER);
-
+	mTitle = std::make_shared<TextComponent>(window, title, Font::get(FONT_SIZE_MEDIUM), getTitleColor(), ALIGN_CENTER);
 	mText = std::make_shared<TextEditComponent>(window);
 	mText->setValue(initValue);
-	mText->setSize(
-		Renderer::getScreenWidth() * 0.60f,
-		Font::get(FONT_SIZE_MEDIUM)->getLetterHeight() * 1.8f);
-
-	mCaseIndicator = std::make_shared<TextComponent>(
-		window,
-		"abc",
-		Font::get(FONT_SIZE_SMALL),
-		getCaseIndicatorColor(),
-		ALIGN_RIGHT);
-
-	updateCaseIndicator();
+	mText->setCursorBlink(true);
+	mCaseIndicator = std::make_shared<TextComponent>(window, "abc",
+		Font::get(FONT_SIZE_SMALL), getCaseIndicatorColor(), ALIGN_CENTER);
 
 	mGrid.setEntry(mTitle, Vector2i(0, 0), false, true);
 	mGrid.setEntry(mText, Vector2i(0, 1), false, false);
-
 	addChild(mCaseIndicator.get());
 
-	std::vector<std::vector<std::string>> kbBase{
-		{"1","2","3","4","5","6","7","8","9","0","⌫"},
-		{"!","@","#","$","%","&","/","(",")","=","⌫"},
-
-		{"q","w","e","r","t","y","u","i","o","p","✓"},
-		{"Q","W","E","R","T","Y","U","I","O","P","✓"},
-
-		{"a","s","d","f","g","h","j","k","l","ñ","-rowspan-"},
-		{"A","S","D","F","G","H","J","K","L","Ñ","-rowspan-"},
-
-		{"z","x","c","v","b","n","m",",",".","-","-rowspan-"},
-		{"Z","X","C","V","B","N","M",";",":","_","-rowspan-"}
-	};
-
-	mHorizontalKeyCount = 11;
-	mKeyboardGrid = std::make_shared<ComponentGrid>(window, Vector2i(mHorizontalKeyCount, 5));
-
-	for (int row = 0; row < 4; ++row)
+	mKeyboardGrid = std::make_shared<ComponentGrid>(window,
+		Vector2i(VirtualKeyboard::Columns, VirtualKeyboard::Rows));
+	for (size_t i = 0; i < mKeys.size(); ++i)
 	{
-		for (int col = 0; col < (int)kbBase[row * 2].size(); ++col)
-		{
-			const std::string lower = kbBase[row * 2][col];
-			if (lower.empty() || lower == "-rowspan-" || lower == "-colspan-")
-				continue;
-
-			const std::string upper = kbBase[row * 2 + 1][col];
-			std::shared_ptr<KeyboardKeyComponent> button = makeButton(lower, upper);
-			mKeyboardGrid->setEntry(button, Vector2i(col, row), true, true, Vector2i(1, 1));
-		}
+		const auto& key = mKeys[i];
+		auto button = std::make_shared<KeyboardKeyComponent>(window, key.labels[0], [this, i] { activateKey(i); });
+		mButtons.push_back(button);
+		mKeyboardGrid->setEntry(button, Vector2i(key.x, key.y), true, true, Vector2i(key.width, key.height));
 	}
-
-	mShiftButton = std::make_shared<KeyboardKeyComponent>(
-		window,
-		"⇧",
-		[this] { shiftKeys(); });
-
-	auto spaceButton  = makeButton("␣", "␣");
-	auto clearButton  = makeButton("clr", "clr");
-	auto cancelButton = makeButton("✖", "✖");
-
-	mKeyboardGrid->setEntry(mShiftButton, Vector2i(0, 4), true, true, Vector2i(2, 1));
-	mKeyboardGrid->setEntry(spaceButton,  Vector2i(2, 4), true, true, Vector2i(4, 1));
-	mKeyboardGrid->setEntry(clearButton,  Vector2i(6, 4), true, true, Vector2i(2, 1));
-	mKeyboardGrid->setEntry(cancelButton, Vector2i(8, 4), true, true, Vector2i(3, 1));
-
 	mGrid.setEntry(mKeyboardGrid, Vector2i(0, 2), true, true);
+	mGrid.setCursorTo(mKeyboardGrid);
+	refreshKeys();
 
 	const float width = Renderer::getScreenWidth() * 0.78f;
-	setSize(width, KEYBOARD_HEIGHT);
-	setPosition(
-		(Renderer::getScreenWidth() - mSize.x()) / 2.0f,
-		(Renderer::getScreenHeight() - mSize.y()) / 2.0f,
-		0.0f);
+	const float height = Renderer::getScreenHeight() * (mMultiLine ? 0.72f : 0.52f);
+	setSize(width, height);
+	setPosition((Renderer::getScreenWidth() - width) / 2.0f,
+		(Renderer::getScreenHeight() - height) / 2.0f, 0.0f);
 
-	mText->setCursor((int)initValue.size());
+	mText->setCursor(std::string::npos);
 	mText->startEditing();
-	mTextEditActive = true;
+}
 
-	mGrid.setCursorTo(mKeyboardGrid);
+GuiTextEditKeyboardPopup::~GuiTextEditKeyboardPopup()
+{
+	if (mText && mText->isEditing())
+		mText->stopEditing();
+}
+
+void GuiTextEditKeyboardPopup::topWindow(bool isTop)
+{
+	stopRepeat();
+	if (isTop)
+		mText->startEditing();
+	else if (mText->isEditing())
+		mText->stopEditing();
+	GuiComponent::topWindow(isTop);
 }
 
 void GuiTextEditKeyboardPopup::acceptAndClose()
 {
-	if (mTextEditActive)
-	{
-		mText->stopEditing();
-		mTextEditActive = false;
-	}
-
-	mDeleteRepeat = false;
-	mDeleteRepeatTimer = 0;
-	mOkCallback(mText->getValue());
+	stopRepeat();
+	mText->stopEditing();
+	const auto value = mText->getValue();
+	// Callbacks such as custom collection creation expect this popup to remain
+	// on the GUI stack until the callback runs.
+	if (mOkCallback)
+		mOkCallback(value);
 	delete this;
 }
 
 void GuiTextEditKeyboardPopup::closeWithoutSaving()
 {
-	if (mTextEditActive)
-	{
-		mText->stopEditing();
-		mTextEditActive = false;
-	}
-
-	mDeleteRepeat = false;
-	mDeleteRepeatTimer = 0;
+	stopRepeat();
+	mText->stopEditing();
 	delete this;
 }
 
-void GuiTextEditKeyboardPopup::deleteLastChar()
+void GuiTextEditKeyboardPopup::requestClose()
 {
-	mText->textInput("\b");
+	stopRepeat();
+	if (mText->getValue() == mInitValue)
+	{
+		closeWithoutSaving();
+		return;
+	}
+	// GuiMsgBox handles translation and returns focus before invoking its callback.
+	mWindow->pushGui(new GuiMsgBox(mWindow, "SAVE CHANGES?", "YES",
+		[this] { acceptAndClose(); }, "NO", [this] { closeWithoutSaving(); }));
 }
 
 void GuiTextEditKeyboardPopup::onSizeChanged()
 {
-	mGrid.setSize(mSize);
-	mGrid.setRowHeightPerc(0, 0.10f);
-	mGrid.setRowHeightPerc(1, 0.16f);
-	mGrid.setRowHeightPerc(2, 0.74f);
-
-	const float keyboardWidth = mSize.x() - (KEYBOARD_PADDINGX * 2.0f);
-	const float textHeight = Font::get(FONT_SIZE_MEDIUM)->getLetterHeight() * 1.8f;
-	const float textWidth = mSize.x() * 0.70f;
-
+	if (!mKeyboardGrid || mSize.y() <= 0)
+		return;
+	const float paddingX = Renderer::getScreenWidth() * 0.02f;
+	const float paddingY = Renderer::getScreenHeight() * 0.012f;
+	const float fontHeight = mText->getFont()->getHeight();
+	const float textHeight = mMultiLine ? std::min(fontHeight * 3.0f, mSize.y() * 0.34f) : fontHeight;
+	const float textWidth = mSize.x() * 0.75f;
+	const float titleHeight = std::min(mTitle->getFont()->getHeight() + paddingY, mSize.y() * 0.20f);
+	const float textRowHeight = std::min(textHeight + paddingY, mSize.y() * 0.40f);
 	mText->setSize(textWidth, textHeight);
+	mGrid.setRowHeightPerc(0, titleHeight / mSize.y(), false);
+	mGrid.setRowHeightPerc(1, textRowHeight / mSize.y(), false);
+	mGrid.setRowHeightPerc(2, 1.0f - (titleHeight + textRowHeight) / mSize.y(), false);
+	mGrid.setSize(mSize);
 
-	const Vector3f kbPos = mKeyboardGrid->getPosition();
-	const Vector2f kbSize = mKeyboardGrid->getSize();
+	const Vector3f pos = mKeyboardGrid->getPosition();
+	mKeyboardGrid->setSize(mSize.x() - 2.0f * paddingX, mKeyboardGrid->getSize().y() - paddingY);
+	mKeyboardGrid->setPosition(paddingX, pos.y(), 0.0f);
 
-	mKeyboardGrid->setSize(keyboardWidth, kbSize.y() - KEYBOARD_PADDINGY);
-	mKeyboardGrid->setPosition(KEYBOARD_PADDINGX, kbPos.y(), 0.0f);
-
-	const float indicatorWidth = Renderer::getScreenWidth() * 0.05f;
-	const float indicatorHeight = Font::get(FONT_SIZE_SMALL)->getLetterHeight();
-	const float indicatorPadding = Renderer::getScreenWidth() * 0.012f;
-
+	const float indicatorWidth = mSize.x() * 0.11f;
+	const float indicatorHeight = Font::get(FONT_SIZE_SMALL)->getHeight();
 	const Vector3f textPos = mText->getPosition();
-	const Vector2f textSize = mText->getSize();
-
 	mCaseIndicator->setSize(indicatorWidth, indicatorHeight);
-	mCaseIndicator->setPosition(
-		textPos.x() + textSize.x() - indicatorWidth - indicatorPadding,
-		textPos.y() + ((textSize.y() - indicatorHeight) * 0.5f),
-		0.0f);
+	mCaseIndicator->setPosition(textPos.x() + textWidth, textPos.y() + (textHeight - indicatorHeight) / 2.0f, 0.0f);
 }
 
 void GuiTextEditKeyboardPopup::render(const Transform4x4f& parentTrans)
 {
 	Transform4x4f trans = parentTrans * getTransform();
 	Renderer::setMatrix(trans);
-
 	const unsigned int panelColor = getPanelColor();
 	const unsigned int borderColor = getPanelBorderColor();
-
 	Renderer::drawRect(0.0f, 0.0f, mSize.x(), mSize.y(), panelColor, panelColor);
 	Renderer::drawRect(0.0f, 0.0f, mSize.x(), 3.0f, borderColor, borderColor);
 	Renderer::drawRect(0.0f, mSize.y() - 3.0f, mSize.x(), 3.0f, borderColor, borderColor);
 	Renderer::drawRect(0.0f, 0.0f, 3.0f, mSize.y(), borderColor, borderColor);
 	Renderer::drawRect(mSize.x() - 3.0f, 0.0f, 3.0f, mSize.y(), borderColor, borderColor);
-
 	renderChildren(trans);
+}
+
+void GuiTextEditKeyboardPopup::refreshKeys()
+{
+	const int layer = (mSymbols ? 2 : 0) + (mShift ? 1 : 0);
+	mCaseIndicator->setText(mSymbols ? (mShift ? "ÁÉ" : "áé") : (mShift ? "ABC" : "abc"));
+	for (size_t i = 0; i < mKeys.size(); ++i)
+	{
+		const auto& key = mKeys[i];
+		if (key.action == VirtualKeyboard::Action::Symbols)
+			mButtons[i]->setDisplayedText(mSymbols ? "abc" : "áé");
+		else if (key.action == VirtualKeyboard::Action::Clear)
+			mButtons[i]->setDisplayedText(es_translate("KEYBOARD CLR"));
+		else
+			mButtons[i]->setDisplayedText(key.labels[layer]);
+	}
+}
+
+void GuiTextEditKeyboardPopup::activateKey(size_t index)
+{
+	stopRepeat();
+	using VirtualKeyboard::Action;
+	const auto& key = mKeys[index];
+	switch (key.action)
+	{
+		case Action::Accept: acceptAndClose(); return;
+		case Action::Cancel: requestClose(); return;
+		case Action::Shift: mShift = !mShift; refreshKeys(); return;
+		case Action::Symbols: mSymbols = !mSymbols; refreshKeys(); return;
+		case Action::Backspace: mText->textInput("\b"); return;
+		case Action::Space: mText->textInput(" "); return;
+		case Action::Newline: mText->textInput("\n"); return;
+		case Action::Clear: mText->setValue(""); mText->setCursor(0); return;
+		case Action::Character:
+			mText->textInput(key.labels[(mSymbols ? 2 : 0) + (mShift ? 1 : 0)]);
+			return;
+	}
+}
+
+void GuiTextEditKeyboardPopup::moveSelection(int dx, int dy)
+{
+	if (VirtualKeyboard::move(mKeys, mKeyX, mKeyY, dx, dy))
+		mKeyboardGrid->setCursorTo(mButtons[VirtualKeyboard::keyAt(mKeys, mKeyX, mKeyY)]);
+}
+
+void GuiTextEditKeyboardPopup::beginRepeat(Repeat action, Input input, int dx, int dy)
+{
+	mRepeat = action;
+	mRepeatInput = input;
+	mRepeatX = dx;
+	mRepeatY = dy;
+	mRepeatTimer = REPEAT_DELAY;
+	performRepeat();
+}
+
+void GuiTextEditKeyboardPopup::stopRepeat()
+{
+	mRepeat = Repeat::None;
+	mRepeatTimer = 0;
+}
+
+void GuiTextEditKeyboardPopup::performRepeat()
+{
+	switch (mRepeat)
+	{
+		case Repeat::Navigation: moveSelection(mRepeatX, mRepeatY); break;
+		case Repeat::Backspace: mText->textInput("\b"); break;
+		case Repeat::DeleteForward: mText->deleteForward(); break;
+		case Repeat::Cursor: mText->moveCursor(mRepeatX); break;
+		case Repeat::None: break;
+	}
 }
 
 bool GuiTextEditKeyboardPopup::input(InputConfig* config, Input input)
 {
-	const bool fromKeyboard = (config->getDeviceId() == DEVICE_KEYBOARD);
-
-	if (fromKeyboard && mTextEditActive)
+	if (mRepeat != Repeat::None && input.device == mRepeatInput.device &&
+		input.type == mRepeatInput.type && input.id == mRepeatInput.id)
 	{
-		if (input.value && (input.id == SDLK_RETURN || input.id == SDLK_KP_ENTER))
-		{
-			if (!mMultiLine)
-			{
-				acceptAndClose();
-				return true;
-			}
-			else
-			{
-				mText->textInput("\n");
-				return true;
-			}
-		}
-
-		if (input.value && input.id == SDLK_ESCAPE)
-		{
-			mText->stopEditing();
-			mTextEditActive = false;
-			mDeleteRepeat = false;
-			mDeleteRepeatTimer = 0;
-			return true;
-		}
-
-		if (input.id == SDLK_BACKSPACE || input.id == SDLK_DELETE)
-		{
-			if (input.value)
-			{
-				mDeleteRepeat = true;
-				mDeleteRepeatTimer = -(DELETE_REPEAT_START_DELAY - DELETE_REPEAT_SPEED);
-				deleteLastChar();
-			}
-			else
-			{
-				mDeleteRepeat = false;
-				mDeleteRepeatTimer = 0;
-			}
-			return true;
-		}
-
-		if (isPrintableKey((SDL_Keycode)input.id))
-			return true;
-
-		switch ((SDL_Keycode)input.id)
-		{
-			case SDLK_LSHIFT:
-			case SDLK_RSHIFT:
-			case SDLK_LCTRL:
-			case SDLK_RCTRL:
-			case SDLK_LALT:
-			case SDLK_RALT:
-			case SDLK_LGUI:
-			case SDLK_RGUI:
-			case SDLK_CAPSLOCK:
-				return true;
-			default:
-				break;
-		}
-	}
-
-	if (!fromKeyboard)
-	{
-		if (mGrid.getSelectedComponent() != mKeyboardGrid)
-			mGrid.setCursorTo(mKeyboardGrid);
-
-		if (config->isMappedTo("start", input) && input.value)
-		{
-			acceptAndClose();
-			return true;
-		}
-
-		if (config->isMappedTo("x", input))
-		{
-			if (input.value)
-			{
-				mDeleteRepeat = true;
-				mDeleteRepeatTimer = -(DELETE_REPEAT_START_DELAY - DELETE_REPEAT_SPEED);
-				deleteLastChar();
-			}
-			else
-			{
-				mDeleteRepeat = false;
-				mDeleteRepeatTimer = 0;
-			}
-			return true;
-		}
-
-		if (config->isMappedTo("y", input) && input.value)
-		{
-			mText->textInput(" ");
-			return true;
-		}
-	}
-
-	const bool keyboardBack = fromKeyboard && mTextEditActive && config->isMappedLike("b", input);
-
-	if ((fromKeyboard && input.value && input.id == SDLK_ESCAPE && !mTextEditActive) ||
-		(!keyboardBack && input.value && config->isMappedTo("b", input)))
-	{
-		if (mText->getValue() != mInitValue)
-		{
-			mWindow->pushGui(new GuiMsgBox(
-				mWindow,
-				"SAVE CHANGES?",
-				"YES",
-				[this]
-				{
-					acceptAndClose();
-					return true;
-				},
-				"NO",
-				[this]
-				{
-					closeWithoutSaving();
-					return true;
-				}));
-		}
+		if (!input.value || input.value != mRepeatInput.value)
+			stopRepeat();
 		else
-		{
-			closeWithoutSaving();
-		}
-
+			return true; // Repeated hardware events must not restart our timer.
+	}
+	if (!input.value)
 		return true;
+	stopRepeat();
+
+	if (config->getDeviceId() == DEVICE_KEYBOARD)
+	{
+		// SDL_TEXTINPUT is the single path for printable characters, including UTF-8.
+		switch (input.id)
+		{
+			case SDLK_RETURN: case SDLK_KP_ENTER:
+				if (mMultiLine && !(SDL_GetModState() & KMOD_CTRL))
+					mText->textInput("\n");
+				else
+					acceptAndClose();
+				return true;
+			case SDLK_ESCAPE: requestClose(); return true;
+			case SDLK_BACKSPACE: beginRepeat(Repeat::Backspace, input); return true;
+			case SDLK_DELETE: beginRepeat(Repeat::DeleteForward, input); return true;
+			case SDLK_LEFT: beginRepeat(Repeat::Cursor, input, -1); return true;
+			case SDLK_RIGHT: beginRepeat(Repeat::Cursor, input, 1); return true;
+			case SDLK_HOME: mText->setCursor(0); return true;
+			case SDLK_END: mText->setCursor(std::string::npos); return true;
+			default: return true;
+		}
 	}
 
-	if (GuiComponent::input(config, input))
-		return true;
+	if (config->isMappedTo("start", input)) { acceptAndClose(); return true; }
+	if (config->isMappedTo("b", input)) { requestClose(); return true; }
+	if (config->isMappedTo("x", input)) { beginRepeat(Repeat::Backspace, input); return true; }
+	if (config->isMappedTo("y", input)) { mText->textInput(" "); return true; }
+	if (config->isMappedLike("leftshoulder", input)) { beginRepeat(Repeat::Cursor, input, -1); return true; }
+	if (config->isMappedLike("rightshoulder", input)) { beginRepeat(Repeat::Cursor, input, 1); return true; }
 
-	return false;
+	if (config->isMappedLike("left", input)) { beginRepeat(Repeat::Navigation, input, -1, 0); return true; }
+	if (config->isMappedLike("right", input)) { beginRepeat(Repeat::Navigation, input, 1, 0); return true; }
+	if (config->isMappedLike("up", input)) { beginRepeat(Repeat::Navigation, input, 0, -1); return true; }
+	if (config->isMappedLike("down", input)) { beginRepeat(Repeat::Navigation, input, 0, 1); return true; }
+
+	if (config->isMappedTo("a", input))
+	{
+		activateKey(VirtualKeyboard::keyAt(mKeys, mKeyX, mKeyY));
+		return true;
+	}
+	return true;
 }
 
 void GuiTextEditKeyboardPopup::textInput(const char* text)
 {
-	if (!mTextEditActive || text == nullptr || text[0] == '\0')
+	if (!text || !*text || !mText->isEditing())
 		return;
-
-	mText->textInput(text);
+	if (mMultiLine)
+		mText->textInput(text);
+	else
+	{
+		std::string singleLine(text);
+		singleLine.erase(std::remove_if(singleLine.begin(), singleLine.end(),
+			[](char c) { return c == '\r' || c == '\n'; }), singleLine.end());
+		if (!singleLine.empty())
+			mText->textInput(singleLine.c_str());
+	}
 }
 
 void GuiTextEditKeyboardPopup::update(int deltaTime)
 {
 	GuiComponent::update(deltaTime);
-
-	if (mDeleteRepeat)
+	if (mRepeat != Repeat::None && mRepeatInput.device >= 0 &&
+		!SDL_JoystickFromInstanceID(mRepeatInput.device))
+		stopRepeat();
+	if (mRepeat != Repeat::None)
 	{
-		mDeleteRepeatTimer += deltaTime;
-
-		while (mDeleteRepeatTimer >= DELETE_REPEAT_SPEED)
+		mRepeatTimer -= std::min(deltaTime, REPEAT_INTERVAL);
+		if (mRepeatTimer <= 0)
 		{
-			deleteLastChar();
-			mDeleteRepeatTimer -= DELETE_REPEAT_SPEED;
+			performRepeat();
+			mRepeatTimer += REPEAT_INTERVAL;
 		}
-	}
-	else if (mDeleteRepeatTimer > 0)
-	{
-		mDeleteRepeatTimer -= deltaTime;
-		if (mDeleteRepeatTimer < 0)
-			mDeleteRepeatTimer = 0;
 	}
 }
 
 std::vector<HelpPrompt> GuiTextEditKeyboardPopup::getHelpPrompts()
 {
-	std::vector<HelpPrompt> prompts;
-	prompts.push_back(HelpPrompt("a", "ELEGIR"));
-	prompts.push_back(HelpPrompt("b", "ATRAS"));
-	prompts.push_back(HelpPrompt("x", "BORRAR"));
-	prompts.push_back(HelpPrompt("y", "ESPACIO"));
-	prompts.push_back(HelpPrompt("start", "APLICAR"));
-	return prompts;
-}
-
-void GuiTextEditKeyboardPopup::updateCaseIndicator()
-{
-	if (mCaseIndicator)
-	{
-		mCaseIndicator->setColor(getCaseIndicatorColor());
-		mCaseIndicator->setText(mShift ? "ABC" : "abc");
-	}
-}
-
-void GuiTextEditKeyboardPopup::shiftKeys()
-{
-	mShift = !mShift;
-	updateCaseIndicator();
-
-	for (auto& kb : mKeyboardButtons)
-	{
-		std::string display;
-
-		if (kb.key == "✓" || kb.key == "⌫" || kb.key == "␣" || kb.key == "clr" || kb.key == "✖")
-			display = kb.key;
-		else
-			display = mShift ? kb.shiftedKey : kb.key;
-
-		kb.button->setDisplayedText(display);
-	}
-}
-
-std::shared_ptr<KeyboardKeyComponent> GuiTextEditKeyboardPopup::makeButton(
-	const std::string& key,
-	const std::string& shiftedKey)
-{
-	std::shared_ptr<KeyboardKeyComponent> button =
-		std::make_shared<KeyboardKeyComponent>(
-			mWindow,
-			key,
-			[this, key, shiftedKey]
-			{
-				if (key == "✓")
-				{
-					acceptAndClose();
-					return;
-				}
-				else if (key == "⌫")
-				{
-					deleteLastChar();
-					return;
-				}
-				else if (key == "␣")
-				{
-					mText->textInput(" ");
-					return;
-				}
-				else if (key == "clr")
-				{
-					mText->setValue("");
-					mText->setCursor(0);
-					return;
-				}
-				else if (key == "✖")
-				{
-					closeWithoutSaving();
-					return;
-				}
-
-				mText->textInput((mShift ? shiftedKey : key).c_str());
-			});
-
-	KeyboardButton kb{ button, key, shiftedKey };
-	mKeyboardButtons.push_back(kb);
-	return button;
+	return {
+		HelpPrompt("up/down/left/right", es_translate("CHOOSE")),
+		HelpPrompt("a", es_translate("SELECT")),
+		HelpPrompt("b", es_translate("BACK")),
+		HelpPrompt("x", es_translate("KEYBOARD DELETE")),
+		HelpPrompt("y", es_translate("KEYBOARD SPACE")),
+		HelpPrompt("lr", es_translate("KEYBOARD MOVE CURSOR")),
+		HelpPrompt("start", es_translate("KEYBOARD APPLY"))
+	};
 }

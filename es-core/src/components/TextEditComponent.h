@@ -31,6 +31,9 @@ public:
 	inline const std::shared_ptr<Font>& getFont() const { return mFont; }
 
 	void setCursor(size_t pos);
+	void moveCursor(int amt);
+	void deleteForward();
+	void setCursorBlink(bool enabled) { mCursorBlink = enabled; mBlinkTime = 0; }
 
 	virtual std::vector<HelpPrompt> getHelpPrompts() override;
 
@@ -43,7 +46,6 @@ private:
 	void onCursorChanged();
 
 	void updateCursorRepeat(int deltaTime);
-	void moveCursor(int amt);
 
 	bool isMultiline();
 	Vector2f getTextAreaPos() const;
@@ -52,6 +54,8 @@ private:
 	std::string mText;
 	bool mFocused;
 	bool mEditing;
+	bool mCursorBlink = false;
+	int mBlinkTime = 0;
 	unsigned int mCursor; // cursor position in characters
 
 	int mCursorRepeatTimer;
