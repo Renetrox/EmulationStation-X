@@ -18,3 +18,15 @@ cmake_install.cmake
 /emulationstation
 
 /build-svg/
+
+# Generated packaging / IDE / test artifacts
+CPackConfig.cmake
+CPackSourceConfig.cmake
+CPackProperties.cmake
+_CPack_Packages/
+*.aps
+*.o
+*.obj
+*.rej
+*.pyc
+__pycache__/

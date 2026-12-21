@@ -4,7 +4,6 @@
 #include "components/SwitchComponent.h"
 #include "components/TextComponent.h"
 
-#include "guis/GuiTextEditPopup.h"
 
 #include "utils/StringUtil.h"
 #include "Settings.h"

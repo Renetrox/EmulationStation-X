@@ -132,7 +132,7 @@ std::map<std::string, std::map<std::string, ThemeData::ElementPropertyType>> The
 		{ "textStrokeColor", COLOR },
 		{ "textStrokeSize", FLOAT },
 
-		// Legacy: se mantienen para compatibilidad, pero se ignoran (ScrollableTextComponent deshabilitado)
+		// Keep both properties for theme compatibility. TextComponent handles autoScroll on name elements.
 		{ "autoScroll", BOOLEAN },
 		{ "autoScrollDelay", FLOAT }
 	} },
@@ -1215,7 +1215,7 @@ std::vector<ThemeData::ThemeExtra> ThemeData::makeExtrasWithMetadata(const std::
 		if (t == "image")
 			comp = new ImageComponent(window, forceLoad);
 		else if (t == "text")
-			comp = new TextComponent(window); // ScrollableTextComponent deshabilitado
+			comp = new TextComponent(window);
 
 		if (!comp)
 			continue;

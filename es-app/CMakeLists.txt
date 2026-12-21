@@ -14,24 +14,28 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemScreenSaver.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/CollectionSystemManager.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/LocaleES.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeOptions.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiThemeOptions.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiThemeBrowser.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiPortsBrowser.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/RestartRequest.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ESXDecorationCatalog.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/GenreCollections.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/GlobalGameSearch.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/NavigationSounds.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/RetroPieDecorationSelector.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/RetroPieDecorations.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/RetroPieRuncommand.h
 
 
     # 🔊 Background music
     ${CMAKE_CURRENT_SOURCE_DIR}/src/audio/BackgroundMusicManager.h
 
     # GuiComponents
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/AsyncReqComponent.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/RatingComponent.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/ScraperSearchComponent.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/TextListComponent.h
 
     # Guis
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiFastSelect.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiFileBrowser.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMetaDataEd.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGameScraper.h
@@ -48,7 +52,12 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiCollectionSystemsOptions.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiRandomCollectionOptions.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiInfoPopup.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSkyscraperMenu.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSkyscraperMenu.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiTextEditKeyboardPopup.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/VirtualKeyboardLayout.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/CompactBrowserStyle.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/CompactBrowserTabs.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiInfoTextViewer.h
     
 
     # Scrapers
@@ -56,6 +65,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/scrapers/GamesDBJSONScraper.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/scrapers/GamesDBJSONScraperResources.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/scrapers/ScreenScraper.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/scrapers/TheGamesDBRateLimit.h
 
     # Views
     ${CMAKE_CURRENT_SOURCE_DIR}/src/views/gamelist/BasicGameListView.h
@@ -64,6 +74,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/views/gamelist/ISimpleGameListView.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/views/gamelist/GridGameListView.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/views/gamelist/VideoGameListView.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/views/gamelist/PlayersIconComponent.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/views/SystemView.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/views/ViewController.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/views/UIModeController.h
@@ -90,12 +101,11 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SystemScreenSaver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/CollectionSystemManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/LocaleES.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeOptions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiThemeOptions.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiThemeOptions.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiThemeBrowser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiPortsBrowser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiTextEditKeyboardPopup.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSkyscraperMenu.cpp
     
 
     # 🔊 Background music
@@ -103,12 +113,10 @@ set(ES_SOURCES
 
 
     # GuiComponents
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/AsyncReqComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/RatingComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/components/ScraperSearchComponent.cpp
 
     # Guis
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiFastSelect.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiFileBrowser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMetaDataEd.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGameScraper.cpp
@@ -174,7 +182,7 @@ SET(CPACK_PACKAGE_DESCRIPTION "EmulationStation is a flexible, graphical front-e
 
 # 🔹 CORRECCIÓN: se mueve el LICENSE.md a la raíz del proyecto
 SET(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE.md")
-SET(CPACK_RESOURCE_FILE README "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
+SET(CPACK_RESOURCE_FILE_README "${CMAKE_SOURCE_DIR}/README.md")
 
 SET(CPACK_DEBIAN_PACKAGE_MAINTAINER "Alec Lofquist <allofquist@yahoo.com>")
 SET(CPACK_DEBIAN_PACKAGE_SECTION "misc")

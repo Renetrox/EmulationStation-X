@@ -1,23 +1,64 @@
-name: C/C++ CI
+name: ES-X build and regression tests
 
 on:
+  push:
+    branches:
+      - main
+      - test/codebase-cleanup
+  pull_request:
   workflow_dispatch:
 
-jobs:
-  build:
+permissions:
+  contents: read
 
-    runs-on: ubuntu-latest
+jobs:
+  regression-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-    - uses: actions/checkout@v1
-      with:
-        submodules: true
-    - name: configure
-      run: |
-        sudo apt-get update
-        sudo apt-get install libsdl2-dev libfreeimage-dev libfreetype6-dev libcurl4-openssl-dev rapidjson-dev libasound2-dev libgl1-mesa-dev build-essential cmake fonts-droid-fallback libvlc-dev libvlccore-dev vlc-bin
-      shell: bash
-    - name: make
-      run: |
-        cmake .
-        make
-      shell: bash
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ pkg-config python3 libcurl4-openssl-dev libsdl2-dev libfreetype6-dev
+      - name: Run Python regression and hygiene tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Run standalone C++ tests
+        run: |
+          set -e
+          for test in tests/test_genre_collections.cpp tests/test_global_game_search.cpp tests/test_virtual_keyboard.cpp; do
+            bin="/tmp/esx-$(basename "$test" .cpp)"
+            g++ -std=c++11 -Wall -Wextra -pedantic "$test" -o "$bin"
+            "$bin"
+          done
+      - name: Run theme splash parser
+        run: bash tests/run_theme_splash_parser.sh
+      - name: Validate shell scripts
+        run: |
+          sh -n emulationstation.sh
+          bash -n resources/skyscraper-esx.sh
+          for script in tests/*.sh; do bash -n "$script"; done
+
+  frontend-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install ES-X build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git build-essential cmake pkg-config \
+            libsdl2-dev libsdl2-mixer-dev libfreeimage-dev \
+            libfreetype6-dev libcurl4-openssl-dev rapidjson-dev \
+            libasound2-dev libgl1-mesa-dev libvlc-dev \
+            libvlccore-dev vlc-bin libudev-dev
+      - name: Configure ES-X
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGL=ON -DGLES=OFF
+      - name: Build frontend
+        run: cmake --build build --target emulationstation --parallel 2

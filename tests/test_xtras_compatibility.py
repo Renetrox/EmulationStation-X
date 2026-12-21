@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the embedded query with isolated RetroPie-Setup fixtures."""
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -12,6 +13,14 @@ QUERY = SOURCE.read_text().split('R"ESX(', 1)[1].split(')ESX"', 1)[0]
 class CompatibilityQuery(unittest.TestCase):
     def run_query(self, failure=False):
         with tempfile.TemporaryDirectory() as tmp:
+            # The test simulates RetroPie platform discovery. Provide a harmless
+            # lsb_release executable, independent of the host's installed packages.
+            bin_dir = pathlib.Path(tmp) / 'bin'
+            bin_dir.mkdir()
+            lsb = bin_dir / 'lsb_release'
+            lsb.write_text('#!/bin/sh\nexit 0\n')
+            lsb.chmod(0o755)
+            env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ.get('PATH', ''))
             modules = pathlib.Path(tmp) / 'scriptmodules'
             modules.mkdir()
             (modules / 'system.sh').write_text('''
@@ -35,7 +44,7 @@ rp_registerAllModules() {
     __mod_info[notaport/type]=emulators
 }
 ''' if not failure else 'rp_registerAllModules() { exit 2; }\n')
-            return subprocess.run(['bash', '-c', QUERY, 'esx', tmp], capture_output=True, text=True)
+            return subprocess.run(['bash', '-c', QUERY, 'esx', tmp], capture_output=True, text=True, env=env)
 
     def test_query_uses_registered_states_and_skips_setup(self):
         result = self.run_query()

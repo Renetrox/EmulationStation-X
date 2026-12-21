@@ -1,10 +1,8 @@
 #include "guis/GuiRandomCollectionOptions.h"
 
-#include "GuiRandomCollectionOptions.h"
 #include "components/OptionListComponent.h"
 #include "components/SwitchComponent.h"
 #include "guis/GuiSettings.h"
-#include "guis/GuiTextEditPopup.h"
 #include "utils/StringUtil.h"
 #include "views/ViewController.h"
 #include "CollectionSystemManager.h"
