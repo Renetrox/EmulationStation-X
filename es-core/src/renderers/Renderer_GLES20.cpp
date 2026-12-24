@@ -1,6 +1,7 @@
 #if defined(USE_OPENGLES_20)
 
 #include "renderers/Renderer.h"
+#include "renderers/RendererStateCache.h"
 #include "math/Transform4x4f.h"
 #include "Log.h"
 #include "Settings.h"
@@ -39,6 +40,14 @@ namespace Renderer
 	static GLint         posAttrib        = 0;
 	static GLuint        vertexBuffer     = 0;
 	static GLuint        whiteTexture     = 0;
+
+	static StateCache stateCache;
+
+	static void bindRawTexture(const GLuint texture)
+	{
+		if (stateCache.textureChanged(texture))
+			GL_CHECK_ERROR(glBindTexture(GL_TEXTURE_2D, texture));
+	}
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -216,6 +225,14 @@ namespace Renderer
 
 	} // convertBlendFactor
 
+	static void setBlendFactors(const Blend::Factor src, const Blend::Factor dst)
+	{
+		const GLenum glSrc = convertBlendFactor(src);
+		const GLenum glDst = convertBlendFactor(dst);
+		if (stateCache.blendChanged(glSrc, glDst))
+			GL_CHECK_ERROR(glBlendFunc(glSrc, glDst));
+	}
+
 //////////////////////////////////////////////////////////////////////////
 
 	static GLenum convertTextureType(const Texture::Type _type)
@@ -274,6 +291,8 @@ namespace Renderer
 	{
 		sdlContext = SDL_GL_CreateContext(getSDLWindow());
 		SDL_GL_MakeCurrent(getSDLWindow(), sdlContext);
+		stateCache.reset(StateCache::enabledFromEnvironment());
+		LOG(LogInfo) << "Renderer state cache: " << (stateCache.enabled() ? "enabled" : "disabled");
 
 		const std::string vendor     = glGetString(GL_VENDOR)     ? (const char*)glGetString(GL_VENDOR)     : "";
 		const std::string renderer   = glGetString(GL_RENDERER)   ? (const char*)glGetString(GL_RENDERER)   : "";
@@ -304,6 +323,7 @@ namespace Renderer
 
 	void destroyContext()
 	{
+		stateCache.reset(false);
 		SDL_GL_DeleteContext(sdlContext);
 		sdlContext = nullptr;
 
@@ -317,7 +337,7 @@ namespace Renderer
 		unsigned int texture;
 
 		GL_CHECK_ERROR(glGenTextures(1, &texture));
-		GL_CHECK_ERROR(glBindTexture(GL_TEXTURE_2D, texture));
+		bindRawTexture(texture);
 
 		GL_CHECK_ERROR(glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, _repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE));
 		GL_CHECK_ERROR(glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, _repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE));
@@ -355,6 +375,10 @@ namespace Renderer
 	void destroyTexture(const unsigned int _texture)
 	{
 		GL_CHECK_ERROR(glDeleteTextures(1, &_texture));
+		// A thread without our current GL context must not mutate its cache.
+		const SDL_GLContext current = SDL_GL_GetCurrentContext();
+		if (current && current == sdlContext)
+			stateCache.textureDeleted(_texture);
 
 	} // destroyTexture
 
@@ -364,7 +388,7 @@ namespace Renderer
 	{
 		const GLenum type = convertTextureType(_type);
 
-		GL_CHECK_ERROR(glBindTexture(GL_TEXTURE_2D, _texture));
+		bindRawTexture(_texture);
 
 		// Regular GL_ALPHA textures are black + alpha in shaders
 		// Create a GL_LUMINANCE_ALPHA texture instead so its white + alpha
@@ -387,7 +411,7 @@ namespace Renderer
 			GL_CHECK_ERROR(glTexSubImage2D(GL_TEXTURE_2D, 0, _x, _y, _width, _height, type, GL_UNSIGNED_BYTE, _data));
 		}
 
-		GL_CHECK_ERROR(glBindTexture(GL_TEXTURE_2D, whiteTexture));
+		bindRawTexture(whiteTexture);
 
 	} // updateTexture
 
@@ -395,21 +419,29 @@ namespace Renderer
 
 	void bindTexture(const unsigned int _texture)
 	{
-		if(_texture == 0) GL_CHECK_ERROR(glBindTexture(GL_TEXTURE_2D, whiteTexture));
-		else              GL_CHECK_ERROR(glBindTexture(GL_TEXTURE_2D, _texture));
+		bindRawTexture(_texture == 0 ? whiteTexture : _texture);
 
 	} // bindTexture
 
 //////////////////////////////////////////////////////////////////////////
 
-	void drawLines(const Vertex* _vertices, const unsigned int _numVertices, const Blend::Factor _srcBlendFactor, const Blend::Factor _dstBlendFactor)
+	static void configureVertexLayout()
 	{
+		// GLES2 attribute pointers refer to the same VBO object across its
+		// glBufferData calls. Context recreation resets this cache.
+		if (!stateCache.vertexLayoutChanged())
+			return;
 		GL_CHECK_ERROR(glVertexAttribPointer(posAttrib, 2, GL_FLOAT,         GL_FALSE, sizeof(Vertex), (const void*)offsetof(Vertex, pos)));
 		GL_CHECK_ERROR(glVertexAttribPointer(texAttrib, 2, GL_FLOAT,         GL_FALSE, sizeof(Vertex), (const void*)offsetof(Vertex, tex)));
 		GL_CHECK_ERROR(glVertexAttribPointer(colAttrib, 4, GL_UNSIGNED_BYTE, GL_TRUE,  sizeof(Vertex), (const void*)offsetof(Vertex, col)));
+	}
+
+	void drawLines(const Vertex* _vertices, const unsigned int _numVertices, const Blend::Factor _srcBlendFactor, const Blend::Factor _dstBlendFactor)
+	{
+		configureVertexLayout();
 
 		GL_CHECK_ERROR(glBufferData(GL_ARRAY_BUFFER, sizeof(Vertex) * _numVertices, _vertices, GL_DYNAMIC_DRAW));
-		GL_CHECK_ERROR(glBlendFunc(convertBlendFactor(_srcBlendFactor), convertBlendFactor(_dstBlendFactor)));
+		setBlendFactors(_srcBlendFactor, _dstBlendFactor);
 
 		GL_CHECK_ERROR(glDrawArrays(GL_LINES, 0, _numVertices));
 
@@ -419,12 +451,10 @@ namespace Renderer
 
 	void drawTriangleStrips(const Vertex* _vertices, const unsigned int _numVertices, const Blend::Factor _srcBlendFactor, const Blend::Factor _dstBlendFactor)
 	{
-		GL_CHECK_ERROR(glVertexAttribPointer(posAttrib, 2, GL_FLOAT,         GL_FALSE, sizeof(Vertex), (const void*)offsetof(Vertex, pos)));
-		GL_CHECK_ERROR(glVertexAttribPointer(texAttrib, 2, GL_FLOAT,         GL_FALSE, sizeof(Vertex), (const void*)offsetof(Vertex, tex)));
-		GL_CHECK_ERROR(glVertexAttribPointer(colAttrib, 4, GL_UNSIGNED_BYTE, GL_TRUE,  sizeof(Vertex), (const void*)offsetof(Vertex, col)));
+		configureVertexLayout();
 
 		GL_CHECK_ERROR(glBufferData(GL_ARRAY_BUFFER, sizeof(Vertex) * _numVertices, _vertices, GL_DYNAMIC_DRAW));
-		GL_CHECK_ERROR(glBlendFunc(convertBlendFactor(_srcBlendFactor), convertBlendFactor(_dstBlendFactor)));
+		setBlendFactors(_srcBlendFactor, _dstBlendFactor);
 
 		GL_CHECK_ERROR(glDrawArrays(GL_TRIANGLE_STRIP, 0, _numVertices));
 
@@ -434,6 +464,8 @@ namespace Renderer
 
 	void setProjection(const Transform4x4f& _projection)
 	{
+		if (!stateCache.projectionChanged(_projection))
+			return;
 		projectionMatrix = _projection;
 
 		Transform4x4f mvpMatrix = projectionMatrix * worldViewMatrix;
@@ -445,8 +477,11 @@ namespace Renderer
 
 	void setMatrix(const Transform4x4f& _matrix)
 	{
-		worldViewMatrix = _matrix;
-		worldViewMatrix.round();
+		Transform4x4f rounded = _matrix;
+		rounded.round();
+		if (!stateCache.modelChanged(rounded))
+			return;
+		worldViewMatrix = rounded;
 
 		Transform4x4f mvpMatrix = projectionMatrix * worldViewMatrix;
 		GL_CHECK_ERROR(glUniformMatrix4fv(mvpUniform, 1, GL_FALSE, (float*)&mvpMatrix));
