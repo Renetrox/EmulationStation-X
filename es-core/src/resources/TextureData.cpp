@@ -8,6 +8,7 @@
 #include "Log.h"
 #include <plutosvg.h>
 #include <limits.h>
+#include <limits>
 #include <string.h>
 #include <string>
 #include <vector>
@@ -1011,4 +1012,15 @@ size_t TextureData::getVRAMUsage()
 		return mWidth * mHeight * 4;
 	else
 		return 0;
+}
+
+size_t TextureData::getKnownSizeBytes()
+{
+	// The SVG decoder holds mMutex while rasterizing. Statistics should not
+	// stall the GUI or the queue waiting for that expensive operation.
+	std::unique_lock<std::mutex> lock(mMutex, std::try_to_lock);
+	if (!lock.owns_lock() || !mWidth || !mHeight ||
+		mWidth > (std::numeric_limits<size_t>::max)() / 4 / mHeight)
+		return 0;
+	return mWidth * mHeight * 4;
 }

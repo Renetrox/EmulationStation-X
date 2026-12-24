@@ -50,6 +50,8 @@ public:
 
 	// Get the amount of VRAM currenty used by this texture
 	size_t getVRAMUsage();
+	// Non-blocking estimate for statistics; never loads an image.
+	size_t getKnownSizeBytes();
 
 	size_t width();
 	size_t height();

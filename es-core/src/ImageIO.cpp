@@ -3,76 +3,50 @@
 #include "Log.h"
 #include <FreeImage.h>
 #include <algorithm>
+#include <limits>
+#include <memory>
 #include <string.h>
 
-std::vector<unsigned char> ImageIO::loadFromMemoryRGBA32(const unsigned char * data, const size_t size, size_t & width, size_t & height)
+namespace
 {
-	std::vector<unsigned char> rawData;
-	width = 0;
-	height = 0;
-	FIMEMORY * fiMemory = FreeImage_OpenMemory((BYTE *)data, (DWORD)size);
-	if (fiMemory != nullptr) {
-		//detect the filetype from data
-		FREE_IMAGE_FORMAT format = FreeImage_GetFileTypeFromMemory(fiMemory);
-		if (format != FIF_UNKNOWN && FreeImage_FIFSupportsReading(format))
+	// Write directly into the returned vector. Preserve FreeImage's scanline
+	// order (bottom-up) and straight alpha, without a second pixel buffer.
+	bool copyBitmapRGBA(FIBITMAP* bitmap, size_t width, size_t height,
+		std::vector<unsigned char>& pixels)
+	{
+		if (!bitmap || FreeImage_GetImageType(bitmap) != FIT_BITMAP ||
+			FreeImage_GetBPP(bitmap) != 32 || !width || !height ||
+			width > pixels.max_size() / 4 / height)
+			return false;
+
+		pixels.resize(width * height * 4);
+		for (size_t y = 0; y < height; ++y)
 		{
-			//file type is supported. load image
-			FIBITMAP * fiBitmap = FreeImage_LoadFromMemory(format, fiMemory);
-			if (fiBitmap != nullptr)
+			const BYTE* src = FreeImage_GetScanLine(bitmap, static_cast<int>(y));
+			if (!src)
 			{
-				//loaded. convert to 32bit if necessary
-				if (FreeImage_GetBPP(fiBitmap) != 32)
-				{
-					FIBITMAP * fiConverted = FreeImage_ConvertTo32Bits(fiBitmap);
-					if (fiConverted != nullptr)
-					{
-						//free original bitmap data
-						FreeImage_Unload(fiBitmap);
-						fiBitmap = fiConverted;
-					}
-				}
-				if (fiBitmap != nullptr)
-				{
-					width = FreeImage_GetWidth(fiBitmap);
-					height = FreeImage_GetHeight(fiBitmap);
-					//loop through scanlines and add all pixel data to the return vector
-					//this is necessary, because width*height*bpp might not be == pitch
-					unsigned char * tempData = new unsigned char[width * height * 4];
-					for (size_t i = 0; i < height; i++)
-					{
-						const BYTE * scanLine = FreeImage_GetScanLine(fiBitmap, (int)i);
-						memcpy(tempData + (i * width * 4), scanLine, width * 4);
-					}
-					//convert from BGRA to RGBA
-					for(size_t i = 0; i < width*height; i++)
-					{
-						RGBQUAD bgra = ((RGBQUAD *)tempData)[i];
-						RGBQUAD rgba;
-						rgba.rgbBlue = bgra.rgbRed;
-						rgba.rgbGreen = bgra.rgbGreen;
-						rgba.rgbRed = bgra.rgbBlue;
-						rgba.rgbReserved = bgra.rgbReserved;
-						((RGBQUAD *)tempData)[i] = rgba;
-					}
-					rawData = std::vector<unsigned char>(tempData, tempData + width * height * 4);
-					//free bitmap data
-					FreeImage_Unload(fiBitmap);
-					delete[] tempData;
-				}
+				pixels.clear();
+				return false;
 			}
-			else
+			unsigned char* dst = pixels.data() + y * width * 4;
+			for (size_t x = 0; x < width; ++x, src += 4, dst += 4)
 			{
-				LOG(LogError) << "Error - Failed to load image from memory!";
+				dst[0] = src[FI_RGBA_RED];
+				dst[1] = src[FI_RGBA_GREEN];
+				dst[2] = src[FI_RGBA_BLUE];
+				dst[3] = src[FI_RGBA_ALPHA];
 			}
 		}
-		else
-		{
-			LOG(LogError) << "Error - File type " << (format == FIF_UNKNOWN ? "unknown" : "unsupported") << "!";
-		}
-		//free FIMEMORY again
-		FreeImage_CloseMemory(fiMemory);
+		return true;
 	}
-	return rawData;
+}
+
+std::vector<unsigned char> ImageIO::loadFromMemoryRGBA32(const unsigned char* data,
+	const size_t size, size_t& width, size_t& height)
+{
+	Vector2i baseSize, packedSize;
+	return loadFromMemoryRGBA32Ex(data, size, width, height, 0, 0, false,
+		baseSize, packedSize);
 }
 
 Vector2i ImageIO::adjustPictureSize(Vector2i imageSize, Vector2i maxSize, bool externalZoom)
@@ -123,100 +97,73 @@ std::vector<unsigned char> ImageIO::loadFromMemoryRGBA32Ex(
 	baseSize = Vector2i::Zero();
 	packedSize = Vector2i::Zero();
 
-	FIMEMORY* fiMemory = FreeImage_OpenMemory((BYTE*)data, (DWORD)size);
-	if (fiMemory != nullptr)
+	if (!data || !size || size > (std::numeric_limits<DWORD>::max)())
+		return rawData;
+
+	std::unique_ptr<FIMEMORY, decltype(&FreeImage_CloseMemory)> memory(
+		FreeImage_OpenMemory(const_cast<BYTE*>(data), static_cast<DWORD>(size)),
+		FreeImage_CloseMemory);
+	if (!memory)
+		return rawData;
+
+	const FREE_IMAGE_FORMAT format = FreeImage_GetFileTypeFromMemory(memory.get());
+	if (format == FIF_UNKNOWN || !FreeImage_FIFSupportsReading(format))
 	{
-		FREE_IMAGE_FORMAT format = FreeImage_GetFileTypeFromMemory(fiMemory);
-		if (format != FIF_UNKNOWN && FreeImage_FIFSupportsReading(format))
-		{
-			FIBITMAP* fiBitmap = FreeImage_LoadFromMemory(format, fiMemory);
-			if (fiBitmap != nullptr)
-			{
-				if (FreeImage_GetBPP(fiBitmap) != 32)
-				{
-					FIBITMAP* fiConverted = FreeImage_ConvertTo32Bits(fiBitmap);
-					if (fiConverted != nullptr)
-					{
-						FreeImage_Unload(fiBitmap);
-						fiBitmap = fiConverted;
-					}
-				}
-
-				if (fiBitmap != nullptr)
-				{
-					width = FreeImage_GetWidth(fiBitmap);
-					height = FreeImage_GetHeight(fiBitmap);
-
-					baseSize = Vector2i((int)width, (int)height);
-
-					if (maxWidth > 1 && maxHeight > 1 &&
-						((int)width > maxWidth || (int)height > maxHeight))
-					{
-						Vector2i newSize = adjustPictureSize(
-							Vector2i((int)width, (int)height),
-							Vector2i(maxWidth, maxHeight),
-							externalZoom);
-
-						if (newSize.x() > 0 && newSize.y() > 0 &&
-							(newSize.x() != (int)width || newSize.y() != (int)height))
-						{
-							FIBITMAP* fiResized = FreeImage_Rescale(
-								fiBitmap,
-								newSize.x(),
-								newSize.y(),
-								FILTER_BOX);
-
-							if (fiResized != nullptr)
-							{
-								FreeImage_Unload(fiBitmap);
-								fiBitmap = fiResized;
-
-								width = FreeImage_GetWidth(fiBitmap);
-								height = FreeImage_GetHeight(fiBitmap);
-								packedSize = Vector2i((int)width, (int)height);
-							}
-						}
-					}
-
-					unsigned char* tempData = new unsigned char[width * height * 4];
-					for (size_t i = 0; i < height; i++)
-					{
-						const BYTE* scanLine = FreeImage_GetScanLine(fiBitmap, (int)i);
-						memcpy(tempData + (i * width * 4), scanLine, width * 4);
-					}
-
-					// convert from BGRA to RGBA
-					for (size_t i = 0; i < width * height; i++)
-					{
-						RGBQUAD bgra = ((RGBQUAD*)tempData)[i];
-						RGBQUAD rgba;
-						rgba.rgbBlue = bgra.rgbRed;
-						rgba.rgbGreen = bgra.rgbGreen;
-						rgba.rgbRed = bgra.rgbBlue;
-						rgba.rgbReserved = bgra.rgbReserved;
-						((RGBQUAD*)tempData)[i] = rgba;
-					}
-
-					rawData = std::vector<unsigned char>(
-						tempData,
-						tempData + width * height * 4);
-
-					FreeImage_Unload(fiBitmap);
-					delete[] tempData;
-				}
-			}
-			else
-			{
-				LOG(LogError) << "Error - Failed to load image from memory!";
-			}
-		}
-		else
-		{
-			LOG(LogError) << "Error - File type " << (format == FIF_UNKNOWN ? "unknown" : "unsupported") << "!";
-		}
-
-		FreeImage_CloseMemory(fiMemory);
+		LOG(LogError) << "Error - File type " << (format == FIF_UNKNOWN ? "unknown" : "unsupported") << "!";
+		return rawData;
 	}
+
+	std::unique_ptr<FIBITMAP, decltype(&FreeImage_Unload)> bitmap(
+		FreeImage_LoadFromMemory(format, memory.get()), FreeImage_Unload);
+	if (!bitmap)
+	{
+		LOG(LogError) << "Error - Failed to load image from memory!";
+		return rawData;
+	}
+
+	if (FreeImage_GetImageType(bitmap.get()) != FIT_BITMAP ||
+		FreeImage_GetBPP(bitmap.get()) != 32)
+	{
+		FIBITMAP* converted = FreeImage_ConvertTo32Bits(bitmap.get());
+		if (!converted)
+			return rawData;
+		bitmap.reset(converted);
+	}
+
+	const size_t sourceWidth = FreeImage_GetWidth(bitmap.get());
+	const size_t sourceHeight = FreeImage_GetHeight(bitmap.get());
+	if (!sourceWidth || !sourceHeight ||
+		sourceWidth > static_cast<size_t>((std::numeric_limits<int>::max)()) ||
+		sourceHeight > static_cast<size_t>((std::numeric_limits<int>::max)()))
+		return rawData;
+
+	baseSize = Vector2i(static_cast<int>(sourceWidth), static_cast<int>(sourceHeight));
+
+	if (maxWidth > 1 && maxHeight > 1 &&
+		(baseSize.x() > maxWidth || baseSize.y() > maxHeight))
+	{
+		const Vector2i newSize = adjustPictureSize(baseSize,
+			Vector2i(maxWidth, maxHeight), externalZoom);
+		if (newSize.x() > 0 && newSize.y() > 0 && newSize != baseSize)
+		{
+			FIBITMAP* resized = FreeImage_Rescale(bitmap.get(), newSize.x(),
+				newSize.y(), FILTER_BOX);
+			if (resized)
+			{
+				bitmap.reset(resized);
+				packedSize = Vector2i(FreeImage_GetWidth(bitmap.get()),
+					FreeImage_GetHeight(bitmap.get()));
+			}
+		}
+	}
+
+	const size_t resultWidth = FreeImage_GetWidth(bitmap.get());
+	const size_t resultHeight = FreeImage_GetHeight(bitmap.get());
+	if (!copyBitmapRGBA(bitmap.get(), resultWidth, resultHeight, rawData))
+		return rawData;
+
+	width = resultWidth;
+	height = resultHeight;
 
 	return rawData;
 }

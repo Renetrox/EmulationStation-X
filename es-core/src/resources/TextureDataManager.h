@@ -24,7 +24,6 @@ public:
 	size_t getQueueSize();
 
 private:
-	void processQueue();
 	void threadProc();
 
 	std::list<std::shared_ptr<TextureData> > 										mTextureDataQ;
@@ -66,12 +65,11 @@ public:
 	std::shared_ptr<TextureData> get(const TextureResource* key, bool enableLoading = true);
 	bool bind(const TextureResource* key);
 
-	// Get the total size of all textures managed by this object, loaded and unloaded in bytes
+	// Estimate the total size from already-known dimensions, without decoding.
 	size_t	getTotalSize();
 	// Get the total size of all committed textures (in VRAM) in bytes
 	size_t	getCommittedSize();
-	// Get the total size of all load-pending textures in the queue - these will
-	// be committed to VRAM as the queue is processed
+	// Estimate pending texture bytes from dimensions already known.
 	size_t  getQueueSize();
 	// Load a texture, freeing resources as necessary to make space
 	void load(std::shared_ptr<TextureData> tex, bool block = false);

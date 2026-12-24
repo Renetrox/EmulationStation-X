@@ -39,6 +39,8 @@ void TextureDataManager::remove(const TextureResource* key)
 	auto it = mTextureLookup.find(key);
 	if (it != mTextureLookup.cend())
 	{
+		// Drop queued work for a resource that is no longer referenced.
+		mLoader->remove(*(*it).second);
 		// Remove the list entry
 		mTextures.erase((*it).second);
 		// And the lookup
@@ -84,7 +86,7 @@ size_t TextureDataManager::getTotalSize()
 {
 	size_t total = 0;
 	for (auto tex : mTextures)
-		total += tex->width() * tex->height() * 4;
+		total += tex->getKnownSizeBytes();
 	return total;
 }
 
@@ -148,12 +150,14 @@ TextureLoader::TextureLoader() : mExit(false)
 
 TextureLoader::~TextureLoader()
 {
-	// Just abort any waiting texture
-	mTextureDataQ.clear();
-	mTextureDataLookup.clear();
-
-	// Exit the thread
-	mExit = true;
+	// Stop accepting work and discard pending requests under the same mutex
+	// that protects the worker's wait predicate.
+	{
+		std::lock_guard<std::mutex> lock(mMutex);
+		mExit = true;
+		mTextureDataQ.clear();
+		mTextureDataLookup.clear();
+	}
 	mEvent.notify_one();
 	mThread->join();
 	delete mThread;
@@ -161,35 +165,24 @@ TextureLoader::~TextureLoader()
 
 void TextureLoader::threadProc()
 {
-	while (!mExit)
+	for (;;)
 	{
 		std::shared_ptr<TextureData> textureData;
 		{
-			// Wait for an event to say there is something in the queue
 			std::unique_lock<std::mutex> lock(mMutex);
-			mEvent.wait(lock);
-			if (!mTextureDataQ.empty())
-			{
-				textureData = mTextureDataQ.front();
-				mTextureDataQ.pop_front();
-				mTextureDataLookup.erase(mTextureDataLookup.find(textureData.get()));
-			}
-		}
-		// Queue has been released here but we might have a texture to process
-		while (textureData)
-		{
-			textureData->load();
+			mEvent.wait(lock, [this] { return mExit || !mTextureDataQ.empty(); });
+			if (mExit)
+				return;
 
-			// See if there is another item in the queue
-			textureData = nullptr;
-			std::unique_lock<std::mutex> lock(mMutex);
-			if (!mTextureDataQ.empty())
-			{
-				textureData = mTextureDataQ.front();
-				mTextureDataQ.pop_front();
-				mTextureDataLookup.erase(mTextureDataLookup.find(textureData.get()));
-			}
+			textureData = mTextureDataQ.front();
+			mTextureDataQ.pop_front();
+			mTextureDataLookup.erase(textureData.get());
 		}
+
+		// Never hold the queue mutex while decoding. A synchronous request
+		// may already have loaded this texture since it was enqueued.
+		if (!textureData->isLoaded())
+			textureData->load();
 	}
 }
 
@@ -199,6 +192,8 @@ void TextureLoader::load(std::shared_ptr<TextureData> textureData)
 	if (!textureData->isLoaded())
 	{
 		std::unique_lock<std::mutex> lock(mMutex);
+		if (mExit)
+			return;
 		// Remove it from the queue if it is already there
 		auto td = mTextureDataLookup.find(textureData.get());
 		if (td != mTextureDataLookup.cend())
@@ -228,13 +223,13 @@ void TextureLoader::remove(std::shared_ptr<TextureData> textureData)
 
 size_t TextureLoader::getQueueSize()
 {
-	// Gets the amount of video memory that will be used once all textures in
-	// the queue are loaded
+	// Estimate only already-known dimensions. Calling width()/height()
+	// can synchronously decode images while holding the queue mutex.
 	size_t mem = 0;
 	std::unique_lock<std::mutex> lock(mMutex);
 	for (auto tex : mTextureDataQ)
 	{
-		mem += tex->width() * tex->height() * 4;
+		mem += tex->getKnownSizeBytes();
 	}
 	return mem;
 }
