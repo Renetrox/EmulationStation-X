@@ -23,7 +23,7 @@ public:
 	virtual std::vector<HelpPrompt> getHelpPrompts() override;
 
 private:
-	void save();
+	bool save();
 	void fetch();
 	void fetchDone(const ScraperSearchResult& result);
 	void close(bool closeAllWindows);
@@ -40,6 +40,7 @@ private:
 	std::shared_ptr<ComponentGrid> mButtons;
 
 	ScraperSearchParams mScraperParams;
+	bool mScrapedToRomFolder = false;
 
 	std::vector< std::shared_ptr<GuiComponent> > mEditors;
 

@@ -15,6 +15,40 @@ ES will check three places for a gamelist.xml in the following order, using the 
 * `~/.emulationstation/gamelists/[SYSTEM_NAME]/gamelist.xml`
 * `/etc/emulationstation/gamelists/[SYSTEM_NAME]/gamelist.xml`
 
+
+### Portable native scraper storage
+
+In **Main Menu → Scraper**, enable **Save scraper data in ROM folder** to keep
+new native-scraper downloads and the accepted game list alongside the ROMs,
+using the Skyscraper EmulationStation folder layout:
+
+```text
+<system ROM folder>/
+  gamelist.xml
+  media/
+    screenshots/   # primary image
+    covers/        # box art
+    marquees/      # logo
+    videos/        # video
+```
+
+Media names follow the ROM filename (without its extension); games in
+subfolders keep that hierarchy within the media folders to avoid collisions.
+The gamelist uses relative paths for files inside the system folder. Both
+individual and batch scraping use the option, and the configured system path
+is honored even on a removable disk or with a custom ROM directory.
+
+This is opt-in. When disabled, new downloads continue to use the legacy
+`~/.emulationstation/downloaded_images/<system>/` directory and normal
+gamelist precedence is unchanged (an existing ROM-folder gamelist remains
+authoritative). When enabled, a previously existing home gamelist is read and
+its entries are saved to the ROM folder without removing the original.
+Existing art is not moved or deleted; enable **Overwrite media** and
+re-scrape games whose media still points outside the ROM folder if you want
+to make those entries portable. Existing local media is reused when overwrite
+is disabled. A ROM-folder gamelist that is a symlink is not silently replaced.
+
+
 An example gamelist.xml:
 ```xml
 <gameList>

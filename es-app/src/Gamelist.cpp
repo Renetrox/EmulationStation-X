@@ -1,4 +1,5 @@
 #include "Gamelist.h"
+#include "GamelistStorage.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -377,7 +378,7 @@ namespace
 		ExplicitMetadataMap explicitMetadata;
 		const std::string xmlpath = system->getGamelistPath(false);
 
-		if(!Utils::FileSystem::exists(xmlpath))
+		if(!Utils::FileSystem::isRegularFile(xmlpath))
 			return explicitMetadata;
 
 		pugi::xml_document doc;
@@ -486,7 +487,7 @@ namespace
 	}
 }
 
-static bool updateGamelistInternal(SystemData* system);
+static bool updateGamelistInternal(SystemData* system, bool preferRomFolder = false);
 
 void parsePortMasterGameInfo(SystemData* system)
 {
@@ -500,7 +501,7 @@ void parsePortMasterGameInfo(SystemData* system)
 		return;
 
 	GameInfoCacheData cache = loadPortMasterGameInfoCache();
-	const bool gamelistExists = Utils::FileSystem::exists(system->getGamelistPath(false));
+	const bool gamelistExists = Utils::FileSystem::isRegularFile(system->getGamelistPath(false));
 	const std::set<std::string> currentLaunchers = getCurrentPortLaunchers(system);
 
 	// Validate every cached metadata source before taking the launcher fast path.
@@ -798,7 +799,7 @@ void parseGamelist(SystemData* system)
 	std::string xmlpath = system->getGamelistPath(false);
 	const std::vector<std::string> allowedExtensions = system->getExtensions();
 
-	if(!Utils::FileSystem::exists(xmlpath))
+	if(!Utils::FileSystem::isRegularFile(xmlpath))
 		return;
 
 	LOG(LogInfo) << "Parsing XML file \"" << xmlpath << "\"...";
@@ -892,7 +893,7 @@ void addFileDataNode(pugi::xml_node& parent, const FileData* file, const char* t
 	}
 }
 
-static bool updateGamelistInternal(SystemData* system)
+static bool updateGamelistInternal(SystemData* system, bool preferRomFolder)
 {
 	//We do this by reading the XML again, adding changes and then writing it back,
 	//because there might be information missing in our systemdata which would then miss in the new XML.
@@ -907,8 +908,9 @@ static bool updateGamelistInternal(SystemData* system)
 	std::string xmlReadPath = system->getGamelistPath(false);
 
 	std::string relativeTo = system->getStartPath();
+	const std::string romGamelistPath = relativeTo + "/gamelist.xml";
 
-	if(Utils::FileSystem::exists(xmlReadPath))
+	if(Utils::FileSystem::isRegularFile(xmlReadPath))
 	{
 		//parse an existing file first
 		pugi::xml_parse_result result = doc.load_file(xmlReadPath.c_str());
@@ -970,6 +972,7 @@ static bool updateGamelistInternal(SystemData* system)
 		{
 			const char* tag = tagList[i];
 			std::vector<FileData*> changes = changedList[i];
+			std::set<FileData*> updatedInPlace;
 
 			// check for changed items of this type
 			if (changes.size() > 0) {
@@ -985,6 +988,7 @@ static bool updateGamelistInternal(SystemData* system)
 					if(!pathNode)
 					{
 						LOG(LogError) << "<" << tag << "> node contains no <path> child!";
+						fileNode = nextNode;
 						continue;
 					}
 
@@ -996,8 +1000,15 @@ static bool updateGamelistInternal(SystemData* system)
 					{
 						if(xmlpath == (*cfit)->getPath())
 						{
-							// found it
-							root.remove_child(fileNode);
+							// A portable scrape may be updating a Skyscraper
+							// gamelist. Preserve XML fields unknown to ES-X
+							// (e.g. manual or fanart), plus existing attributes.
+							if ((preferRomFolder || xmlReadPath == romGamelistPath) &&
+								updatedInPlace.insert(*cfit).second)
+								GamelistStorage::updateEntry(fileNode, (*cfit)->metadata,
+									(*cfit)->getPath(), relativeTo);
+							else
+								root.remove_child(fileNode);
 							break;
 						}
 					}
@@ -1009,7 +1020,8 @@ static bool updateGamelistInternal(SystemData* system)
 				for(std::vector<FileData*>::const_iterator cfit = changes.cbegin(); cfit != changes.cend(); ++cfit)
 				{
 					// it was either removed or never existed to begin with; either way, we can add it now
-					addFileDataNode(root, *cfit, tag, system);
+					if (updatedInPlace.count(*cfit) == 0)
+						addFileDataNode(root, *cfit, tag, system);
 					++numUpdated;
 				}
 			}
@@ -1017,16 +1029,21 @@ static bool updateGamelistInternal(SystemData* system)
 
 		// now write the file
 
-		if (numUpdated > 0) {
+		if (numUpdated > 0 || (preferRomFolder && xmlReadPath != romGamelistPath)) {
 			const auto startTs = std::chrono::system_clock::now();
 
 			//make sure the folders leading up to this path exist (or the write will fail)
-			std::string xmlWritePath(system->getGamelistPath(true));
+			std::string xmlWritePath = preferRomFolder ? romGamelistPath : system->getGamelistPath(true);
 			Utils::FileSystem::createDirectory(Utils::FileSystem::getParent(xmlWritePath));
 
 			LOG(LogInfo) << "Added/Updated " << numUpdated << " entities in '" << xmlReadPath << "'";
 
-			if (!doc.save_file(xmlWritePath.c_str())) {
+			// In portable mode, do not truncate an existing XML on a failed
+			// USB write. The former home gamelist remains untouched.
+			const bool saved = preferRomFolder ?
+				GamelistStorage::savePortable(doc, xmlWritePath) :
+				doc.save_file(xmlWritePath.c_str());
+			if (!saved) {
 				LOG(LogError) << "Error saving gamelist.xml to \"" << xmlWritePath << "\" (for system " << system->getName() << ")!";
 				return false;
 			}
@@ -1042,7 +1059,7 @@ static bool updateGamelistInternal(SystemData* system)
 	return true;
 }
 
-void updateGamelist(SystemData* system)
+bool updateGamelist(SystemData* system, bool preferRomFolder)
 {
-	updateGamelistInternal(system);
+	return updateGamelistInternal(system, preferRomFolder);
 }

@@ -302,7 +302,7 @@ GuiMetaDataEd::GuiMetaDataEd(Window* window, MetaDataList* md, const std::vector
 	}
 
 	buttons.push_back(std::make_shared<ButtonComponent>(
-		mWindow, tr("SAVE"), "save", [&] { save(); delete this; }
+		mWindow, tr("SAVE"), "save", [this] { if (save()) delete this; }
 	));
 
 	buttons.push_back(std::make_shared<ButtonComponent>(
@@ -360,8 +360,9 @@ void GuiMetaDataEd::onSizeChanged()
 	mHeaderGrid->setRowHeightPerc(3, subtitleHeight / mHeaderGrid->getSize().y());
 }
 
-void GuiMetaDataEd::save()
+bool GuiMetaDataEd::save()
 {
+	const MetaDataList previous = *mMetaData;
 	mScraperParams.system->getIndex()->removeFromIndex(mScraperParams.game);
 
 	assert(mMetaDataDecl.size() >= mEditors.size());
@@ -376,6 +377,13 @@ void GuiMetaDataEd::save()
 		}
 	}
 
+	if (mScrapedToRomFolder && !mScraperParams.system->onMetaDataSavePoint(true))
+	{
+		*mMetaData = previous;
+		mScraperParams.system->getIndex()->addToIndex(mScraperParams.game);
+		mWindow->pushGui(new GuiMsgBox(mWindow, tr("COULD NOT SAVE ROM GAMELIST"), tr("OK")));
+		return false;
+	}
 	mScraperParams.system->getIndex()->addToIndex(mScraperParams.game);
 
 	if (mSavedCallback)
@@ -383,7 +391,10 @@ void GuiMetaDataEd::save()
 
 	CollectionSystemManager::get()->refreshCollectionSystems(mScraperParams.game);
 
-	mScraperParams.system->onMetaDataSavePoint();
+	if (!mScrapedToRomFolder)
+		mScraperParams.system->onMetaDataSavePoint();
+	mScrapedToRomFolder = false;
+	return true;
 }
 
 void GuiMetaDataEd::fetch()
@@ -397,6 +408,7 @@ void GuiMetaDataEd::fetch()
 
 void GuiMetaDataEd::fetchDone(const ScraperSearchResult& result)
 {
+	mScrapedToRomFolder = result.saveInRomFolder;
 	assert(mMetaDataDecl.size() >= mEditors.size());
 
 	int edIdx = 0;
@@ -438,7 +450,7 @@ void GuiMetaDataEd::close(bool closeAllWindows)
 		mWindow->pushGui(new GuiMsgBox(
 			mWindow,
 			msg,
-			yes, [this, closeFunc] { save(); closeFunc(); },
+			yes, [this, closeFunc] { if (save()) closeFunc(); },
 			no, closeFunc
 		));
 	}
@@ -450,6 +462,7 @@ void GuiMetaDataEd::close(bool closeAllWindows)
 
 bool GuiMetaDataEd::hasChanges()
 {
+	if (mScrapedToRomFolder) return true;
 	assert(mMetaDataDecl.size() >= mEditors.size());
 
 	int edIdx = 0;

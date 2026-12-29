@@ -315,8 +315,21 @@ void GuiScraperMulti::acceptResult(const ScraperSearchResult& result)
 {
 	ScraperSearchParams& search = mSearchQueue.front();
 
+	const MetaDataList previous = search.game->metadata;
 	importScrapedMetadata(search.game->metadata, result);
-	updateGamelist(search.system);
+	if (result.saveInRomFolder)
+	{
+		if (!search.system->onMetaDataSavePoint(true))
+		{
+			// Keep the unsaved metadata from being written to a different
+			// location later by normal exit-time gamelist saving.
+			search.game->metadata = previous;
+			backgroundError(es_translate("COULD NOT SAVE ROM GAMELIST"));
+			return;
+		}
+	}
+	else
+		updateGamelist(search.system);
 
 	mSearchQueue.pop();
 	mCurrentGame++;
@@ -406,6 +419,8 @@ void GuiScraperMulti::finish()
 		return;
 	}
 
+	if (!mBackgroundError.empty())
+		ss << "\n" << mBackgroundError;
 	mWindow->pushGui(new GuiMsgBox(
 		mWindow,
 		ss.str(),

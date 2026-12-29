@@ -113,6 +113,7 @@ void Settings::setDefaults()
 	mBoolMap["EnableSounds"] = true;
 	mBoolMap["ShowHelpPrompts"] = true;
 	mBoolMap["DoublePressRemovesFromFavs"] = false;
+	mBoolMap["ScrapeSaveInRomFolder"] = false;
 	mBoolMap["ScrapeRatings"] = true;
 	mBoolMap["ScrapeVideos"] = false;
 	mBoolMap["ScrapeOverwriteNames"] = true;

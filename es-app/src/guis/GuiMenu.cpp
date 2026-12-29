@@ -255,6 +255,7 @@ void GuiMenu::openScraperSettings()
 		s->addWithLabel(label.c_str(), option);
 		s->addSaveFunc([option, key] { Settings::getInstance()->setBool(key, option->getState()); });
 	};
+	addSwitch(_("SAVE SCRAPER DATA IN ROM FOLDER"), "ScrapeSaveInRomFolder");
 	addSwitch(_("SCREENSCRAPER VIDEOS"), "ScrapeVideos");
 	addSwitch(_("OVERWRITE NAMES"), "ScrapeOverwriteNames");
 	addSwitch(_("OVERWRITE DESCRIPTIONS"), "ScrapeOverwriteDescriptions");

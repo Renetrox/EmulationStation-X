@@ -12,6 +12,6 @@ void parseGamelist(SystemData* system);
 void parsePortMasterGameInfo(SystemData* system);
 
 // Writes currently loaded metadata for a SystemData to gamelist.xml.
-void updateGamelist(SystemData* system);
+bool updateGamelist(SystemData* system, bool preferRomFolder = false);
 
 #endif // ES_APP_GAME_LIST_H

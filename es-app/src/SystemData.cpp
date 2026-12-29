@@ -522,13 +522,13 @@ std::string SystemData::getGamelistPath(bool forWrite) const
 	std::string filePath;
 
 	filePath = mRootFolder->getPath() + "/gamelist.xml";
-	if(Utils::FileSystem::exists(filePath))
+	if(Utils::FileSystem::isRegularFile(filePath))
 		return filePath;
 
 	filePath = Utils::FileSystem::getHomePath() + "/.emulationstation/gamelists/" + mName + "/gamelist.xml";
 	if(forWrite)
 		Utils::FileSystem::createDirectory(Utils::FileSystem::getParent(filePath));
-	if(forWrite || Utils::FileSystem::exists(filePath))
+	if(forWrite || Utils::FileSystem::isRegularFile(filePath))
 		return filePath;
 
 	return "/etc/emulationstation/gamelists/" + mName + "/gamelist.xml";
@@ -551,7 +551,7 @@ std::string SystemData::getThemePath() const
 
 bool SystemData::hasGamelist() const
 {
-	return (Utils::FileSystem::exists(getGamelistPath(false)));
+	return (Utils::FileSystem::isRegularFile(getGamelistPath(false)));
 }
 
 unsigned int SystemData::getGameCount() const
@@ -934,12 +934,13 @@ void SystemData::writeMetaData() {
 	updateGamelist(this);
 }
 
-void SystemData::onMetaDataSavePoint() {
+bool SystemData::onMetaDataSavePoint(bool preferRomFolder) {
 	// New scraper/media metadata must become visible to random system previews.
 	mRandomVideoPaths.clear();
 	mRandomVideoCacheValid = false;
-	if(Settings::getInstance()->getString("SaveGamelistsMode") != "always")
-		return;
-
-	writeMetaData();
+	if (preferRomFolder)
+		return !mIsCollectionSystem && updateGamelist(this, true);
+	if(Settings::getInstance()->getString("SaveGamelistsMode") == "always")
+		writeMetaData();
+	return true;
 }

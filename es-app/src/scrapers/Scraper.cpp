@@ -1,4 +1,5 @@
 #include "scrapers/Scraper.h"
+#include "scrapers/ScraperStorage.h"
 
 #include "FileData.h"
 #include "GamesDBJSONScraper.h"
@@ -251,7 +252,24 @@ MDResolveHandle::MDResolveHandle(const ScraperSearchResult& result, const Scrape
 		std::string ext = entry.second.extension;
 		if (ext.empty() || ext[0] != '.' || ext.find_first_not_of(".abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != std::string::npos)
 			ext = key == "video" ? ".mp4" : ".png";
-		const std::string path = getSaveAsPath(search, key, ext);
+		const std::string path = getSaveAsPath(search, key, ext, result.saveInRomFolder);
+		if (path.empty())
+		{
+			setError("Unable to create scraper media folder. Check ROM folder permissions.");
+			mFuncs.clear();
+			return;
+		}
+		// A media file produced by Skyscraper may exist before its metadata
+		// has been loaded. Do not replace it unless overwrite is enabled.
+		if (result.saveInRomFolder && !Settings::getInstance()->getBool("ScrapeOverwriteMedia"))
+		{
+			const std::string existing = ScraperStorage::existingMedia(path, key);
+			if (!existing.empty())
+			{
+				mResult.setMetadata(key, existing);
+				continue;
+			}
+		}
 		std::unique_ptr<ImageDownloadHandle> download = key == "video" ?
 			std::unique_ptr<ImageDownloadHandle>(new ImageDownloadHandle(entry.second.url, path, 0, 0)) :
 			downloadImageAsync(entry.second.url, path);
@@ -415,22 +433,18 @@ bool resizeImage(const std::string& path, int maxWidth, int maxHeight)
 	return saved;
 }
 
-std::string getSaveAsPath(const ScraperSearchParams& params, const std::string& suffix, const std::string& extension)
+std::string getSaveAsPath(const ScraperSearchParams& params, const std::string& field,
+	const std::string& extension, bool saveInRomFolder)
 {
-	const std::string subdirectory = params.system->getName();
-	const std::string name = Utils::FileSystem::getStem(params.game->getPath()) + "-" + suffix;
-
-	std::string path = Utils::FileSystem::getHomePath() + "/.emulationstation/downloaded_images/";
-
-	if(!Utils::FileSystem::exists(path))
-		Utils::FileSystem::createDirectory(path);
-
-	path += subdirectory + "/";
-
-	if(!Utils::FileSystem::exists(path))
-		Utils::FileSystem::createDirectory(path);
-
-
-	path += name + extension;
+	const std::string path = ScraperStorage::mediaPath(Utils::FileSystem::getHomePath(),
+		params.system->getStartPath(), params.system->getName(), params.game->getPath(),
+		field, extension, saveInRomFolder);
+	if (path.empty()) return "";
+	const std::string directory = Utils::FileSystem::getParent(path);
+	if (!Utils::FileSystem::isDirectory(directory))
+	{
+		Utils::FileSystem::createDirectory(directory);
+		if (!Utils::FileSystem::isDirectory(directory)) return "";
+	}
 	return path;
 }

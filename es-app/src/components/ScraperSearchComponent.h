@@ -93,6 +93,7 @@ private:
 
 	SearchType mSearchType;
 	ScraperSearchParams mLastSearch;
+	bool mSaveInRomFolder = false;
 	std::function<void(const ScraperSearchResult&)> mAcceptCallback;
 	std::function<void()> mSkipCallback;
 	std::function<void()> mCancelCallback;

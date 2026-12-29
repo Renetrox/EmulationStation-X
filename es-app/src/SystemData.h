@@ -102,7 +102,7 @@ public:
 	void loadTheme();
 
 	FileFilterIndex* getIndex() { return mFilterIndex; };
-	void onMetaDataSavePoint();
+	bool onMetaDataSavePoint(bool preferRomFolder = false);
 	void setShuffledCacheDirty();
 
 private:

@@ -50,6 +50,8 @@ struct ScraperSearchResult
 	std::string thumbnailUrl;
 	// Display only: never imported into the game metadata or launch configuration.
 	std::string sourcePlatform;
+	// Storage choice is captured when the scraper screen is created.
+	bool saveInRomFolder = false;
 
 	// Needed to pre-set the image type
 	std::string imageType;
@@ -176,9 +178,10 @@ private:
 	int mMaxHeight;
 };
 
-//About the same as "~/.emulationstation/downloaded_images/[system_name]/[game_name].[url's extension]".
-//Will create the "downloaded_images" and "subdirectory" directories if they do not exist.
-std::string getSaveAsPath(const ScraperSearchParams& params, const std::string& suffix, const std::string& url);
+// Returns the legacy download path or the portable Skyscraper media path.
+// Creates the destination directory; returns an empty string on failure.
+std::string getSaveAsPath(const ScraperSearchParams& params, const std::string& field,
+	const std::string& extension, bool saveInRomFolder);
 
 //Will resize according to Settings::getInt("ScraperResizeWidth") and Settings::getInt("ScraperResizeHeight").
 std::unique_ptr<ImageDownloadHandle> downloadImageAsync(const std::string& url, const std::string& saveAs);
